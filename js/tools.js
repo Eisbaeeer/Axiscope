@@ -373,7 +373,10 @@ function getTools() {
       });
 
       getProbeResults().then(results => {
-        $("#tool-list").append(calibrateButton(Object.keys(results).length > 0));
+        const calibrationAllowed = axiscope.yudx_z_calibration_enabled === true;
+        $("#tool-list").append(calibrateButton(
+          calibrationAllowed && Object.keys(results).length > 0
+        ));
       });
 
       if (axiscope.probe_results != null) {
