@@ -3,8 +3,8 @@
 # Default values
 AXISCOPE_ENV="axiscope-env"
 INSTALL_DIR="$HOME/axiscope"
-REPO_URL="https://github.com/nic335/Axiscope.git"
-BRANCH="main"
+REPO_URL="https://github.com/Eisbaeeer/Axiscope.git"
+BRANCH="feature/yudx-compatibility"
 
 # Parse command line arguments
 while [[ $# -gt 0 ]]; do
