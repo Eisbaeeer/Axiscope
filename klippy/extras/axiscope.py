@@ -84,6 +84,9 @@ class Axiscope:
         self.yudx_carriage_sensor = config.get('yudx_carriage_sensor', 'tool_present')
         self.yudx_dock_sensor_prefix = config.get('yudx_dock_sensor_prefix', 'tool')
         self.yudx_dock_sensor_suffix = config.get('yudx_dock_sensor_suffix', '_docked')
+        # Automatic YUDX Z calibration stays disabled until the machine-specific
+        # pickup, travel and probe clearances have been validated.
+        self.yudx_enable_z_calibration = config.getboolean('yudx_enable_z_calibration', False)
         if self.yudx_mode:
             self.toolchanger = None
         else:
@@ -137,6 +140,7 @@ class Axiscope:
             'tool_names':      [f'T{x}' for x in self.yudx_tool_numbers] if self.yudx_mode else [],
             'tool_number':     self.get_active_tool_number() if self.yudx_mode else None,
             'active_tool_number': self.get_active_tool_number() if self.yudx_mode else None,
+            'yudx_z_calibration_enabled': self.yudx_enable_z_calibration if self.yudx_mode else True,
             'tool_offsets':    {str(x): {'gcode_x_offset': 0.0, 'gcode_y_offset': 0.0}
                                 for x in self.yudx_tool_numbers} if self.yudx_mode else {},
         }
@@ -337,7 +341,15 @@ class Axiscope:
     cmd_CALIBRATE_ALL_Z_OFFSETS_help = "Probe the Z switch for each tool to determine offset."
 
     def cmd_CALIBRATE_ALL_Z_OFFSETS(self, gcmd):
-        
+
+        if self.yudx_mode and not self.yudx_enable_z_calibration:
+            gcmd.respond_error(
+                'YUDX automatic Z calibration is disabled by default. '
+                'Enable yudx_enable_z_calibration only after validating the '
+                'complete tool-change and probe-clearance sequence.'
+            )
+            return
+
         if not self.is_homed():
             gcmd.respond_info('Must home first.')
             return
