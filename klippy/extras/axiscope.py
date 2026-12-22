@@ -341,11 +341,31 @@ class Axiscope:
         if not self.is_homed():
             gcmd.respond_info('Must home first.')
             return
-            
+        if self.probe_multi_axis is None:
+            gcmd.respond_error('Z calibration requires the Axiscope probe pin configuration.')
+            return
+
+        toolhead = self.printer.lookup_object('toolhead')
+        tool_numbers = self.yudx_tool_numbers if self.yudx_mode else self.toolchanger.tool_numbers
+        if not tool_numbers:
+            gcmd.respond_error('No tools are configured for calibration.')
+            return
+
+        # In YUDX mode, verify that all configured Hall sensors are readable
+        # before starting a sequence that may move the tool changer.
+        if self.yudx_mode:
+            try:
+                self._get_button_state(self.yudx_carriage_sensor)
+                for number in tool_numbers:
+                    sensor = f'{self.yudx_dock_sensor_prefix}{number}{self.yudx_dock_sensor_suffix}'
+                    self._get_button_state(sensor)
+            except Exception as e:
+                gcmd.respond_error('YUDX Hall sensor configuration is incomplete: %s' % e)
+                return
+
         # Run start_gcode at the beginning of calibration
         self.cmd_AXISCOPE_START_GCODE(gcmd)
 
-        tool_numbers = self.yudx_tool_numbers if self.yudx_mode else self.toolchanger.tool_numbers
         for tool_no in tool_numbers:
             self.cmd_AXISCOPE_BEFORE_PICKUP_GCODE(gcmd)
             if self.yudx_mode:
@@ -362,7 +382,6 @@ class Axiscope:
         else:
             self.gcode.run_script_from_command('T0')
 
-        toolhead = self.printer.lookup_object('toolhead')
         toolhead.wait_moves()
 
         for tool_no in self.probe_results:
