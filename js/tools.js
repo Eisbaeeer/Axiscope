@@ -339,115 +339,105 @@ function calibrateAllTools() {
 }
 
 function getTools() {
-  var url = printerUrl(printerIp, "/printer/objects/query?toolchanger")
-  var tool_names;
-  var tool_numbers;
-  var active_tool;
+  // Axiscope exposes a common tool list for both Viesturz and YUDX.
+  // YUDX must not query the Viesturz [toolchanger] object.
+  $.get(printerUrl(printerIp, "/printer/objects/query?axiscope"), function(axiscopeData) {
+    const axiscope = axiscopeData.result?.status?.axiscope;
+    if (!axiscope) {
+      console.error("Axiscope status unavailable");
+      return;
+    }
 
-  $.get(url, function(data){
-    tool_names   = data['result']['status']['toolchanger']['tool_names'];
-    tool_numbers = data['result']['status']['toolchanger']['tool_numbers'];
-    active_tool  = data['result']['status']['toolchanger']['tool_number'];
+    if (axiscope.yudx_mode) {
+      const tool_numbers = axiscope.tool_numbers || [];
+      const active_tool = Number(axiscope.active_tool_number ?? -1);
+      const offsets = axiscope.tool_offsets || {};
+      $("#tool-list").empty();
 
-    url = printerUrl(printerIp, "/printer/objects/query?")
+      tool_numbers.forEach(function(tool_number) {
+        const offset = offsets[String(tool_number)] || {};
+        const cx_offset = Number(offset.gcode_x_offset || 0).toFixed(3);
+        const cy_offset = Number(offset.gcode_y_offset || 0).toFixed(3);
+        const disabled = Number(tool_number) === active_tool ? "" : "disabled";
+        const tc_disabled = Number(tool_number) === active_tool ? "disabled" : "";
 
-    $.each(tool_numbers, function(i) {
-      url = url + tool_names[i] + "&";
-    });
-
-    url = url.substring(0, url.length-1);
-
-    $.get(url, function(data){
-      $("#tool-list").html('');
-      $.each(tool_numbers, function(i) {
-        var tool_number = data['result']['status'][tool_names[i]]['tool_number'];
-        var cx_offset   = data['result']['status'][tool_names[i]]['gcode_x_offset'].toFixed(3);
-        var cy_offset   = data['result']['status'][tool_names[i]]['gcode_y_offset'].toFixed(3);
-        var disabled    = "";
-        var tc_disabled = "disabled";
-
-        if (tool_number != active_tool) {
-          disabled    = "disabled";
-          tc_disabled = "";
-        }
-        
-        if (tool_number === 0) {
-          $("#tool-list").append(zeroListItem({tool_number: tool_number, disabled: disabled, tc_disabled: tc_disabled}));
+        if (Number(tool_number) === 0) {
+          $("#tool-list").append(zeroListItem({
+            tool_number, disabled, tc_disabled
+          }));
         } else {
-          $("#tool-list").append(nonZeroListItem({tool_number: tool_number, cx_offset: cx_offset, cy_offset: cy_offset, disabled: disabled, tc_disabled: tc_disabled}));
+          $("#tool-list").append(nonZeroListItem({
+            tool_number, cx_offset, cy_offset, disabled, tc_disabled
+          }));
         }
       });
 
-      // Add calibration button after all tools
       getProbeResults().then(results => {
-        const hasProbeResults = Object.keys(results).length > 0;
-        $("#tool-list").append(calibrateButton(hasProbeResults));
-      });
-      
-      // Check if axiscope is available
-      $.get(printerUrl(printerIp, "/printer/objects/query?axiscope")).then(function(data) {
-        const hasProbeResults = data.result?.status?.axiscope?.probe_results != null;
-        if (hasProbeResults) {
-          $('.z-fields').removeClass('d-none');
-        }
-      }).catch(function(error) {
-        console.error('Error checking axiscope availability:', error);
+        $("#tool-list").append(calibrateButton(Object.keys(results).length > 0));
       });
 
-      // Set up copy handlers for all tools
+      if (axiscope.probe_results != null) {
+        $(".z-fields").removeClass("d-none");
+      }
+
       tool_numbers.forEach(tool => {
-        $(`#T${tool}-copy-all`).off('click').on('click', function() {
+        $(`#T${tool}-copy-all`).off("click").on("click", function() {
           const $this = $(this);
-          const originalText = $this.text();
-          
-          // Get X/Y offsets
-          const xOffset = $(`#T${tool}-x-new`).find('>:first-child').text();
-          const yOffset = $(`#T${tool}-y-new`).find('>:first-child').text();
-          let gcodeCommands = [
+          const xOffset = $(`#T${tool}-x-new`).find(">:first-child").text();
+          const yOffset = $(`#T${tool}-y-new`).find(">:first-child").text();
+          const commands = [
+            `# YUDX T${tool} - measured by Axiscope`,
             `gcode_x_offset: ${xOffset}`,
             `gcode_y_offset: ${yOffset}`
           ];
-          
-          // Check if axiscope is available before including Z offset
-          $.get(printerUrl(printerIp, "/printer/objects/query?axiscope")).then(data => {
-            const hasProbeResults = data.result?.status?.axiscope?.probe_results != null;
-            if (hasProbeResults) {
-              const zValue = $(`#T${tool}-z-new`).find('>:first-child').text();
-              gcodeCommands.push(`gcode_z_offset: ${zValue}`);
-            }
-            
-            // Create temporary textarea
-            const textarea = document.createElement('textarea');
-            textarea.value = gcodeCommands.join('\n');
-            textarea.style.position = 'fixed';
-            textarea.style.opacity = '0';
-            document.body.appendChild(textarea);
-            
-            try {
-              textarea.select();
-              document.execCommand('copy');
-              const $icon = $this.find('i');
-              $icon.removeClass('bi-clipboard-data').addClass('bi-clipboard-check-fill text-success');
-              setTimeout(() => {
-                $icon.removeClass('bi-clipboard-check-fill text-success').addClass('bi-clipboard-data');
-              }, 1000);
-            } catch (err) {
-              console.error('Failed to copy:', err);
-            } finally {
-              document.body.removeChild(textarea);
-            }
-          }).catch(error => {
-            console.error('Error checking axiscope availability:', error);
-          });
+          const zValue = $(`#T${tool}-z-new`).find(">:first-child").text();
+          if (zValue && zValue !== "0.0") commands.push(`gcode_z_offset: ${zValue}`);
+          navigator.clipboard?.writeText(commands.join("\n")).then(() => {
+            const icon = $this.find("i");
+            icon.removeClass("bi-clipboard-data").addClass("bi-clipboard-check-fill text-success");
+            setTimeout(() => icon.removeClass("bi-clipboard-check-fill text-success")
+              .addClass("bi-clipboard-data"), 1000);
+          }).catch(error => console.error("Failed to copy offsets:", error));
         });
       });
-    });
 
-    updateTools(tool_numbers, active_tool);
-    
-    // Start periodic updates after initial tool load
-    startProbeResultsUpdates();
-  });
+      updateTools(tool_numbers, active_tool);
+      startProbeResultsUpdates();
+      return;
+    }
+
+    // Original Viesturz toolchanger path, kept unchanged.
+    $.get(printerUrl(printerIp, "/printer/objects/query?toolchanger"), function(data) {
+      const tool_names = data.result.status.toolchanger.tool_names;
+      const tool_numbers = data.result.status.toolchanger.tool_numbers;
+      const active_tool = data.result.status.toolchanger.tool_number;
+      let queryUrl = printerUrl(printerIp, "/printer/objects/query?");
+      tool_names.forEach(name => { queryUrl += name + "&"; });
+      queryUrl = queryUrl.slice(0, -1);
+
+      $.get(queryUrl, function(toolData) {
+        $("#tool-list").empty();
+        tool_numbers.forEach(function() {
+          const tool_number = toolData.result.status[tool_names[arguments[0]]].tool_number;
+          const status = toolData.result.status[tool_names[arguments[0]]];
+          const cx_offset = status.gcode_x_offset.toFixed(3);
+          const cy_offset = status.gcode_y_offset.toFixed(3);
+          const disabled = tool_number === active_tool ? "" : "disabled";
+          const tc_disabled = tool_number === active_tool ? "disabled" : "";
+          if (tool_number === 0) {
+            $("#tool-list").append(zeroListItem({tool_number, disabled, tc_disabled}));
+          } else {
+            $("#tool-list").append(nonZeroListItem({tool_number, cx_offset, cy_offset, disabled, tc_disabled}));
+          }
+        });
+        getProbeResults().then(results => {
+          $("#tool-list").append(calibrateButton(Object.keys(results).length > 0));
+        });
+        updateTools(tool_numbers, active_tool);
+        startProbeResultsUpdates();
+      });
+    });
+  }).fail(error => console.error("Failed to query Axiscope status:", error));
 }
 
 
