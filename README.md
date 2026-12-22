@@ -55,7 +55,7 @@ To use automatic Z calibration you need:
 **Prerequisites:**
 
 - Klipper installed and running
-- [Klipper Tool Changer](https://github.com/viesturz/klipper-toolchanger)
+- Either the Viesturz Klipper Tool Changer, or a supported YUDX setup (see below)
 - Moonraker configured
 - Camera set up in Crowsnest & Mainsail
 - SSH access to your printer
@@ -63,7 +63,7 @@ To use automatic Z calibration you need:
 **Install:**
 
 ```bash
-curl -sSL https://raw.githubusercontent.com/nic335/Axiscope/refs/heads/main/install.sh | bash
+curl -sSL https://raw.githubusercontent.com/Eisbaeeer/Axiscope/feature/yudx-compatibility/install.sh | bash
 ```
 
 This script will:
@@ -85,7 +85,28 @@ This script will:
 
 ### Basic Setup
 
-Add an `[axiscope]` section to `printer.cfg`. Only `pin` and the three `zswitch_*_pos` values are required (and only if you want automatic Z calibration):
+Add an `[axiscope]` section to `printer.cfg`. Only `pin` and the three `zswitch_*_pos` values are required (and only if you want automatic Z calibration).
+
+#### YUDX mode
+
+For YUDX, Axiscope does not load or require the Viesturz `toolchanger` module. It reads the existing Hall sensors and requests tool changes through your existing `TOOL_SELECT TOOL=n` macro. It does not redefine or replace your `T0`–`T7`, `TOOL_SELECT`, pickup, drop, or interlock macros.
+
+Add these options to the same `[axiscope]` section:
+
+```ini
+yudx_mode: True
+yudx_tool_numbers: 0,1,2,3,4,5,6,7
+yudx_tool_select_gcode: TOOL_SELECT TOOL={tool}
+yudx_carriage_sensor: tool_present
+yudx_dock_sensor_prefix: tool
+yudx_dock_sensor_suffix: _docked
+```
+
+The default sensor names therefore resolve to `tool_present` and `tool0_docked` through `tool7_docked`. The carriage sensor must report `PRESSED` when a tool is mounted; exactly one dock sensor must report `RELEASED` for that same tool.
+
+Do not configure the Viesturz `[toolchanger]` or `[tools_calibrate]` modules solely for Axiscope in YUDX mode. Keep your existing YUDX macros as the owner of all physical pickup/drop motions.
+
+**Important:** YUDX mode compatibility is for Axiscope's tool selection, camera alignment UI and Z measurement sequence. Axiscope does not rewrite your existing YUDX macros or automatically apply per-tool motion offsets to them. Review and transfer measured offsets into your own YUDX offset strategy only after checking the results.
 
 ```ini
 [axiscope]
