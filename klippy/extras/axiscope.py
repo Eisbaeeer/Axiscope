@@ -74,7 +74,20 @@ class Axiscope:
         else:
             self.probe_multi_axis = None
 
-        self.toolchanger = self.printer.load_object(config, 'toolchanger')
+        # Tool backend: preserve Viesturz as default; YUDX uses existing macros and Hall sensors.
+        self.yudx_mode = config.getboolean('yudx_mode', False)
+        self.yudx_tool_numbers = [int(x.strip()) for x in
+                                  config.get('yudx_tool_numbers', '0,1,2,3,4,5,6,7').split(',')
+                                  if x.strip()]
+        self.yudx_tool_select_gcode = config.get(
+            'yudx_tool_select_gcode', 'TOOL_SELECT TOOL={tool}')
+        self.yudx_carriage_sensor = config.get('yudx_carriage_sensor', 'tool_present')
+        self.yudx_dock_sensor_prefix = config.get('yudx_dock_sensor_prefix', 'tool')
+        self.yudx_dock_sensor_suffix = config.get('yudx_dock_sensor_suffix', '_docked')
+        if self.yudx_mode:
+            self.toolchanger = None
+        else:
+            self.toolchanger = self.printer.load_object(config, 'toolchanger')
 
         self.printer.register_event_handler("klippy:connect", self.handle_connect)
 
@@ -119,7 +132,39 @@ class Axiscope:
             'endstop_z':       self.z_pos,
             'has_led':         self.led_mcu_pin is not None,
             'led_value':       self.led_value,
+            'yudx_mode':       self.yudx_mode,
+            'tool_numbers':    self.yudx_tool_numbers if self.yudx_mode else [],
+            'tool_names':      [f'T{x}' for x in self.yudx_tool_numbers] if self.yudx_mode else [],
+            'tool_number':     self.get_active_tool_number() if self.yudx_mode else None,
+            'active_tool_number': self.get_active_tool_number() if self.yudx_mode else None,
+            'tool_offsets':    {str(x): {'gcode_x_offset': 0.0, 'gcode_y_offset': 0.0}
+                                for x in self.yudx_tool_numbers} if self.yudx_mode else {},
         }
+
+    def _get_button_state(self, button_name):
+        obj = self.printer.lookup_object('gcode_button ' + button_name)
+        status = obj.get_status(self.printer.get_reactor().monotonic())
+        return status.get('state')
+
+    def get_active_tool_number(self):
+        """Return the physically mounted YUDX tool, or -1 if empty/ambiguous."""
+        if not self.yudx_mode:
+            active = self.toolchanger.active_tool
+            return active.tool_number if active is not None else -1
+        if self._get_button_state(self.yudx_carriage_sensor) != 'PRESSED':
+            return -1
+        mounted = []
+        for number in self.yudx_tool_numbers:
+            sensor = f'{self.yudx_dock_sensor_prefix}{number}{self.yudx_dock_sensor_suffix}'
+            if self._get_button_state(sensor) == 'RELEASED':
+                mounted.append(number)
+        return mounted[0] if len(mounted) == 1 else -1
+
+    def _run_tool_select(self, tool_number):
+        if tool_number not in self.yudx_tool_numbers:
+            raise self.printer.command_error("Unknown YUDX tool number %s" % tool_number)
+        self.gcode.run_script_from_command(
+            self.yudx_tool_select_gcode.format(tool=tool_number))
 
     def _set_led_pin(self, print_time, value):
         if value == self.led_value:
@@ -130,11 +175,24 @@ class Axiscope:
     def run_gcode(self, name, template, extra_context):
         """Run gcode with template expansion and context"""
         curtime = self.printer.get_reactor().monotonic()
+        if self.yudx_mode:
+            active_number = self.get_active_tool_number()
+            tool_context = {'name': f'T{active_number}', 'tool_number': active_number,
+                            'active': active_number >= 0} if active_number >= 0 else {}
+            toolchanger_context = {
+                'tool_number': active_number,
+                'tool_numbers': self.yudx_tool_numbers,
+                'tool_names': [f'T{x}' for x in self.yudx_tool_numbers],
+                'status': 'ready'
+            }
+        else:
+            active_tool = self.toolchanger.active_tool
+            tool_context = active_tool.get_status(curtime) if active_tool else {}
+            toolchanger_context = self.toolchanger.get_status(curtime)
         context = {
             **template.create_template_context(),
-            'tool': self.toolchanger.active_tool.get_status(
-                curtime) if self.toolchanger.active_tool else {},
-            'toolchanger': self.toolchanger.get_status(curtime),
+            'tool': tool_context,
+            'toolchanger': toolchanger_context,
             'axiscope': self.get_status(curtime),
             **extra_context,
         }
@@ -242,7 +300,11 @@ class Axiscope:
 
     def cmd_PROBE_ZSWITCH(self, gcmd):
         toolhead  = self.printer.lookup_object('toolhead')
-        tool_no   = str(self.toolchanger.active_tool.tool_number)
+        active_tool_number = self.get_active_tool_number()
+        if active_tool_number < 0:
+            gcmd.respond_error('No unambiguously mounted tool detected.')
+            return
+        tool_no   = str(active_tool_number)
         start_pos = toolhead.get_position()
         z_result  = self.probe_multi_axis.run_probe("z-", gcmd, speed_ratio=0.5, max_distance=10.0, samples=self.samples)[2]
         
@@ -283,17 +345,22 @@ class Axiscope:
         # Run start_gcode at the beginning of calibration
         self.cmd_AXISCOPE_START_GCODE(gcmd)
 
-        for tool_no in self.toolchanger.tool_numbers:
-            # Run before_pickup_gcode before tool change
+        tool_numbers = self.yudx_tool_numbers if self.yudx_mode else self.toolchanger.tool_numbers
+        for tool_no in tool_numbers:
             self.cmd_AXISCOPE_BEFORE_PICKUP_GCODE(gcmd)
-            self.gcode.run_script_from_command('T%i' % tool_no)
-            # Run after_pickup_gcode after tool change
+            if self.yudx_mode:
+                self._run_tool_select(tool_no)
+            else:
+                self.gcode.run_script_from_command('T%i' % tool_no)
             self.cmd_AXISCOPE_AFTER_PICKUP_GCODE(gcmd)
             
             self.gcode.run_script_from_command('MOVE_TO_ZSWITCH')
             self.gcode.run_script_from_command('PROBE_ZSWITCH SAMPLES=%i' % self.samples)
 
-        self.gcode.run_script_from_command('T0')
+        if self.yudx_mode:
+            self._run_tool_select(0)
+        else:
+            self.gcode.run_script_from_command('T0')
 
         toolhead = self.printer.lookup_object('toolhead')
         toolhead.wait_moves()
