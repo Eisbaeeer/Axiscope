@@ -123,19 +123,15 @@ led_pwm_pin: PB3               # OPTIONAL - PWM pin driving the camera LED
 led_pwm_cycle_time: 0.010      # OPTIONAL - PWM cycle time, s (default: 0.010)
 led_pwm_initial_value: 0       # OPTIONAL - Initial LED brightness 0.0-1.0 (default: 0)
 
-start_gcode:
-  {% set tools = printer.toolchanger.tool_numbers %}
-  {% for tool in tools %}
-      M104 T{tool} S150
-  {% endfor %}
-before_pickup_gcode: M118 pickup_gcode
-after_pickup_gcode: M118 after_pickup_gcode
-finish_gcode: M118 Calibration complete
-  {% set tools = printer.toolchanger.tool_numbers %}
-  {% for tool in tools %}
-      M104 T{tool} S0
-  {% endfor %}
-  T0
+# Safe example hooks; add machine-specific actions only after testing.
+start_gcode: M118 Axiscope calibration starting
+before_pickup_gcode: M118 Axiscope is about to request a tool change
+after_pickup_gcode: M118 Axiscope tool-change request completed
+finish_gcode: M118 Axiscope calibration sequence finished
+
+# In YUDX mode, do not use printer.toolchanger.* in these templates.
+# Axiscope exposes the YUDX tool list through printer.axiscope.tool_numbers.
+# These hooks do not replace or modify your existing YUDX macros.
 ```
 
 | Option | Required | Default | Description |
