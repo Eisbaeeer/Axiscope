@@ -1,4 +1,11 @@
 #!/bin/bash
+set -euo pipefail
+
+# Refuse root before making any changes. Run as the normal Klipper user.
+if [ "${EUID}" -eq 0 ]; then
+    echo "Please run this installer as the normal Klipper user, not as root or with sudo."
+    exit 1
+fi
 
 # Default values
 AXISCOPE_ENV="axiscope-env"
@@ -20,26 +27,20 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-cd ~
+cd "${HOME}"
 echo "Installing AxisScope..."
 echo "Using branch: ${BRANCH}"
 
-# Check for existing installation
-if [ -d "${INSTALL_DIR}" ]; then
-    echo "Existing installation found at ${INSTALL_DIR}"
-    echo "Backing up..."
-    mv "${INSTALL_DIR}" "${INSTALL_DIR}.bak"
-fi
-
-# Clone repository
-echo "Cloning AxisScope repository..."
-git clone -b ${BRANCH} ${REPO_URL} ${INSTALL_DIR}
-
-# Check if running as root
-if [ "$EUID" -eq 0 ]; then 
-    echo "Please do not run as root/sudo. Installation will prompt for sudo when needed."
+# Never move or overwrite an existing installation automatically.
+if [ -e "${INSTALL_DIR}" ]; then
+    echo "An existing path already exists: ${INSTALL_DIR}"
+    echo "Nothing was changed. Move or back up that directory manually before retrying."
     exit 1
 fi
+
+# Clone repository only after all preflight checks above have passed.
+echo "Cloning AxisScope repository..."
+git clone --branch "${BRANCH}" -- "${REPO_URL}" "${INSTALL_DIR}"
 
 # Check for python3-venv
 echo "Checking for python3-venv..."
@@ -185,16 +186,23 @@ sudo systemctl daemon-reload
 # Enable and start the service
 echo "Enabling and starting AxisScope service..."
 sudo systemctl enable axiscope.service
-# sudo systemctl start axiscope.service
+echo "Axiscope service enabled but not started. Start it manually after reviewing the installation."
 
 # Restart moonraker to recognize the new service
 echo "Restarting moonraker to recognize the new service..."
-sudo systemctl restart moonraker
+echo "Moonraker configuration updated. Restart Moonraker manually after reviewing the configuration."
 
 # Add symlink of axiscope into klipper/klippy/extras and restart klipper
 echo "Adding symlink of axiscope into klipper/klippy/extras... and restarting klipper"
-sudo ln -s ${HOME}/axiscope/klippy/extras/axiscope.py ${HOME}/klipper/klippy/extras/axiscope.py
-sudo systemctl restart klipper
+KLIPPER_EXTRAS="${HOME}/klipper/klippy/extras"
+AXISCOPE_LINK="${KLIPPER_EXTRAS}/axiscope.py"
+if [ -e "${AXISCOPE_LINK}" ] || [ -L "${AXISCOPE_LINK}" ]; then
+    echo "Refusing to overwrite existing Klipper extension: ${AXISCOPE_LINK}"
+    echo "Check the existing file or symlink manually before completing installation."
+    exit 1
+fi
+sudo ln -s "${INSTALL_DIR}/klippy/extras/axiscope.py" "${AXISCOPE_LINK}"
+echo "Axiscope Klipper extension linked. Restart Klipper manually after reviewing the configuration."
 
 echo "Installation complete!"
 echo "AxisScope service has been enabled"
