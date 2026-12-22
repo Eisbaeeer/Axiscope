@@ -52,6 +52,8 @@ class Axiscope:
 
         self.has_cfg_data     = False
         self.probe_results = {}
+        self.calibration_state = 'idle'
+        self.calibration_error = None
 
         # Check for tools_calibrate conflict
         if config.has_section('tools_calibrate'):
@@ -132,6 +134,8 @@ class Axiscope:
                        if yudx_state and yudx_state['state'] == 'mounted' else -1)
         return {
             'probe_results':   self.probe_results,
+            'calibration_state': self.calibration_state,
+            'calibration_error': self.calibration_error,
             'can_save_config': self.has_cfg_data is not False,
             'endstop_x':       self.x_pos,
             'endstop_y':       self.y_pos,
@@ -394,6 +398,9 @@ class Axiscope:
     cmd_CALIBRATE_ALL_Z_OFFSETS_help = "Probe the Z switch for each tool to determine offset."
 
     def cmd_CALIBRATE_ALL_Z_OFFSETS(self, gcmd):
+        if self.calibration_state == 'running':
+            gcmd.respond_error('Axiscope calibration is already running.')
+            return
 
         if self.yudx_mode and not self.yudx_enable_z_calibration:
             gcmd.respond_error(
@@ -415,39 +422,63 @@ class Axiscope:
         if not tool_numbers:
             gcmd.respond_error('No tools are configured for calibration.')
             return
+        if self.yudx_mode and 0 not in tool_numbers:
+            gcmd.respond_error('YUDX calibration requires tool 0 as the reference tool.')
+            return
 
         # Refuse to start a motion sequence if the YUDX sensors do not
         # describe a valid empty or mounted state.
         if not self._require_valid_yudx_state(gcmd):
             return
 
-        # Run start_gcode at the beginning of calibration
-        self.cmd_AXISCOPE_START_GCODE(gcmd)
+        self.calibration_state = 'running'
+        self.calibration_error = None
+        try:
+            self.cmd_AXISCOPE_START_GCODE(gcmd)
 
-        for tool_no in tool_numbers:
-            self.cmd_AXISCOPE_BEFORE_PICKUP_GCODE(gcmd)
+            for tool_no in tool_numbers:
+                self.cmd_AXISCOPE_BEFORE_PICKUP_GCODE(gcmd)
+                if self.yudx_mode:
+                    self._run_tool_select(tool_no)
+                    selected = self.get_yudx_tool_state()
+                    if selected['state'] != 'mounted' or selected['tool_number'] != tool_no:
+                        raise self.printer.command_error(
+                            'YUDX did not confirm that T%s is mounted after TOOL_SELECT.'
+                            % tool_no)
+                else:
+                    self.gcode.run_script_from_command('T%i' % tool_no)
+                self.cmd_AXISCOPE_AFTER_PICKUP_GCODE(gcmd)
+
+                self.gcode.run_script_from_command('MOVE_TO_ZSWITCH')
+                self.gcode.run_script_from_command('PROBE_ZSWITCH SAMPLES=%i' % self.samples)
+
             if self.yudx_mode:
-                self._run_tool_select(tool_no)
+                self._run_tool_select(0)
+                selected = self.get_yudx_tool_state()
+                if selected['state'] != 'mounted' or selected['tool_number'] != 0:
+                    raise self.printer.command_error(
+                        'YUDX did not confirm that reference tool T0 is mounted.')
             else:
-                self.gcode.run_script_from_command('T%i' % tool_no)
-            self.cmd_AXISCOPE_AFTER_PICKUP_GCODE(gcmd)
-            
-            self.gcode.run_script_from_command('MOVE_TO_ZSWITCH')
-            self.gcode.run_script_from_command('PROBE_ZSWITCH SAMPLES=%i' % self.samples)
+                self.gcode.run_script_from_command('T0')
 
-        if self.yudx_mode:
-            self._run_tool_select(0)
-        else:
-            self.gcode.run_script_from_command('T0')
+            toolhead.wait_moves()
 
-        toolhead.wait_moves()
+            for tool_no in self.probe_results:
+                if tool_no != "0":
+                    gcmd.respond_info('T%s gcode_z_offset: %.3f'
+                                      % (tool_no, self.probe_results[tool_no]['z_offset']))
 
-        for tool_no in self.probe_results:
-            if tool_no != "0":
-                gcmd.respond_info('T%s gcode_z_offset: %.3f' % (tool_no, self.probe_results[tool_no]['z_offset']))
-        
-        # Run finish_gcode after calibration is complete
-        self.cmd_AXISCOPE_FINISH_GCODE(gcmd)
+            self.cmd_AXISCOPE_FINISH_GCODE(gcmd)
+            self.calibration_state = 'completed'
+        except Exception as e:
+            # Do not attempt an automatic tool change or recovery move here:
+            # after an interrupted pickup/drop, the physical state is unknown.
+            self.calibration_state = 'failed'
+            self.calibration_error = str(e)
+            gcmd.respond_error(
+                'Axiscope calibration failed. No automatic recovery movement was issued. '
+                'Check the physical tool state before continuing. Error: %s' % e)
+            return
     
     # Command handlers for custom macro G-code commands
     def cmd_AXISCOPE_START_GCODE(self, gcmd):
