@@ -10,6 +10,20 @@ fi
 # Default values
 AXISCOPE_ENV="axiscope-env"
 INSTALL_DIR="$HOME/axiscope"
+KLIPPER_EXTRAS="$HOME/klipper/klippy/extras"
+AXISCOPE_LINK="${KLIPPER_EXTRAS}/axiscope.py"
+
+# Preflight the Klipper target before cloning or changing any files.
+if [ ! -d "${KLIPPER_EXTRAS}" ]; then
+    echo "Klipper extras directory not found: ${KLIPPER_EXTRAS}"
+    echo "Set up the expected Klipper path before running this installer."
+    exit 1
+fi
+if [ -e "${AXISCOPE_LINK}" ] || [ -L "${AXISCOPE_LINK}" ]; then
+    echo "Refusing to overwrite existing Klipper extension: ${AXISCOPE_LINK}"
+    echo "Inspect the existing file or symlink before proceeding."
+    exit 1
+fi
 REPO_URL="https://github.com/Eisbaeeer/Axiscope.git"
 BRANCH="feature/yudx-compatibility"
 
@@ -189,18 +203,10 @@ sudo systemctl enable axiscope.service
 echo "Axiscope service enabled but not started. Start it manually after reviewing the installation."
 
 # Restart moonraker to recognize the new service
-echo "Restarting moonraker to recognize the new service..."
 echo "Moonraker configuration updated. Restart Moonraker manually after reviewing the configuration."
 
-# Add symlink of axiscope into klipper/klippy/extras and restart klipper
-echo "Adding symlink of axiscope into klipper/klippy/extras... and restarting klipper"
-KLIPPER_EXTRAS="${HOME}/klipper/klippy/extras"
-AXISCOPE_LINK="${KLIPPER_EXTRAS}/axiscope.py"
-if [ -e "${AXISCOPE_LINK}" ] || [ -L "${AXISCOPE_LINK}" ]; then
-    echo "Refusing to overwrite existing Klipper extension: ${AXISCOPE_LINK}"
-    echo "Check the existing file or symlink manually before completing installation."
-    exit 1
-fi
+# Add the Axiscope extension without overwriting an existing file.
+echo "Adding Axiscope symlink to Klipper extras..."
 sudo ln -s "${INSTALL_DIR}/klippy/extras/axiscope.py" "${AXISCOPE_LINK}"
 echo "Axiscope Klipper extension linked. Restart Klipper manually after reviewing the configuration."
 
