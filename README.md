@@ -100,7 +100,10 @@ yudx_tool_select_gcode: TOOL_SELECT TOOL={tool}
 yudx_carriage_sensor: tool_present
 yudx_dock_sensor_prefix: tool
 yudx_dock_sensor_suffix: _docked
+yudx_enable_z_calibration: False
 ```
+
+Automatic Z calibration in YUDX mode is deliberately disabled by default. Do not enable it until the complete tool-change sequence, travel limits, probe position and clearance have been checked on the actual machine. The option is an explicit opt-in, not a confirmation that the sequence is safe.
 
 The default sensor names therefore resolve to `tool_present` and `tool0_docked` through `tool7_docked`. The carriage sensor must report `PRESSED` when a tool is mounted; exactly one dock sensor must report `RELEASED` for that same tool.
 
@@ -146,6 +149,7 @@ finish_gcode: M118 Axiscope calibration sequence finished
 | `led_pwm_pin` | No | — | MCU PWM pin driving the camera LED |
 | `led_pwm_cycle_time` | No | `0.010` | LED PWM cycle time (s) |
 | `led_pwm_initial_value` | No | `0` | Initial LED brightness (`0.0`-`1.0`) |
+| `yudx_enable_z_calibration` | No | `False` | Explicit opt-in for the unvalidated YUDX Z-calibration sequence |
 
 *Only required if using automatic Z calibration.
 
