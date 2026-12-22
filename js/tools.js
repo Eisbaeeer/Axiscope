@@ -245,11 +245,16 @@ function toolChangeURL(tool) {
 function getProbeResults() {
   var url = printerUrl(printerIp, "/printer/objects/query?axiscope");
   return $.get(url).then(function(data) {
-    const hasProbeResults = data.result?.status?.axiscope?.probe_results != null;
-    // Update calibration button state
+    const axiscope = data.result?.status?.axiscope;
+    const hasProbeResults = axiscope?.probe_results != null;
+    const calibrationAllowed = axiscope?.yudx_mode
+      ? axiscope.yudx_z_calibration_enabled === true
+      : hasProbeResults;
+    // YUDX calibration must be controlled by its explicit safety opt-in.
+    // Viesturz keeps the original requirement for existing probe results.
     const $calibrateBtn = $('#calibrate-all-btn');
     if ($calibrateBtn.length) {
-      if (hasProbeResults) {
+      if (calibrationAllowed) {
         $calibrateBtn.removeClass('btn-secondary').addClass('btn-primary').prop('disabled', false);
       } else {
         $calibrateBtn.removeClass('btn-primary').addClass('btn-secondary').prop('disabled', true);
@@ -372,10 +377,9 @@ function getTools() {
         }
       });
 
-      getProbeResults().then(results => {
-        const calibrationAllowed = axiscope.yudx_z_calibration_enabled === true;
+      getProbeResults().then(() => {
         $("#tool-list").append(calibrateButton(
-          calibrationAllowed && Object.keys(results).length > 0
+          axiscope.yudx_z_calibration_enabled === true
         ));
       });
 
