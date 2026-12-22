@@ -149,7 +149,7 @@ const nonZeroListItem = ({tool_number, cx_offset, cy_offset, disabled, tc_disabl
                 <span class="fs-5 lh-sm text-secondary" id="T${tool_number}-z-trigger"><small>-</small></span>
               </div>
               <div class="row">
-                <span class="fs-6 lh-sm text-secondary"><small>Z-Offset</small></span>
+                <span class="fs-6 lh-sm text-secondary"><small>Z-Delta (Messwert)</small></span>
               </div>
             </div>
           </div>
@@ -392,19 +392,24 @@ function getTools() {
           const $this = $(this);
           const xOffset = $(`#T${tool}-x-new`).find(">:first-child").text();
           const yOffset = $(`#T${tool}-y-new`).find(">:first-child").text();
-          const commands = [
-            `# YUDX T${tool} - measured by Axiscope`,
-            `gcode_x_offset: ${xOffset}`,
-            `gcode_y_offset: ${yOffset}`
-          ];
           const zValue = $(`#T${tool}-z-new`).find(">:first-child").text();
-          if (zValue && zValue !== "0.0") commands.push(`gcode_z_offset: ${zValue}`);
-          navigator.clipboard?.writeText(commands.join("\n")).then(() => {
-            const icon = $this.find("i");
-            icon.removeClass("bi-clipboard-data").addClass("bi-clipboard-check-fill text-success");
-            setTimeout(() => icon.removeClass("bi-clipboard-check-fill text-success")
-              .addClass("bi-clipboard-data"), 1000);
-          }).catch(error => console.error("Failed to copy offsets:", error));
+          const commands = [
+            `# YUDX T${tool} - XY offsets measured by Axiscope`,
+            `gcode_x_offset: ${xOffset}`,
+            `gcode_y_offset: ${yOffset}`,
+            `# Z-Delta measured against T0: ${zValue}`,
+            `# Z is diagnostic only; do not copy directly to gcode_z_offset.`
+          ];
+          if (navigator.clipboard?.writeText) {
+            navigator.clipboard.writeText(commands.join("\n")).then(() => {
+              const icon = $this.find("i");
+              icon.removeClass("bi-clipboard-data").addClass("bi-clipboard-check-fill text-success");
+              setTimeout(() => icon.removeClass("bi-clipboard-check-fill text-success")
+                .addClass("bi-clipboard-data"), 1000);
+            }).catch(error => console.error("Failed to copy offsets:", error));
+          } else {
+            console.error("Clipboard API is not available in this browser context.");
+          }
         });
       });
 
