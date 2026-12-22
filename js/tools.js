@@ -417,9 +417,8 @@ function getTools() {
 
       $.get(queryUrl, function(toolData) {
         $("#tool-list").empty();
-        tool_numbers.forEach(function() {
-          const tool_number = toolData.result.status[tool_names[arguments[0]]].tool_number;
-          const status = toolData.result.status[tool_names[arguments[0]]];
+        tool_numbers.forEach(function(tool_number, index) {
+          const status = toolData.result.status[tool_names[index]];
           const cx_offset = status.gcode_x_offset.toFixed(3);
           const cy_offset = status.gcode_y_offset.toFixed(3);
           const disabled = tool_number === active_tool ? "" : "disabled";
