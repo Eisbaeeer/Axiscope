@@ -409,6 +409,20 @@ function getTools() {
       });
 
       updateTools(tool_numbers, active_tool);
+
+      // Do not offer manual tool-change buttons when Hall sensors report
+      // an invalid or unavailable physical state.
+      const validYudxState = ['empty', 'mounted'].includes(axiscope.yudx_tool_state);
+      if (!validYudxState) {
+        $("#tool-list").prepend(
+          '<li class="list-group-item list-group-item-warning">' +
+          'YUDX sensor state is ' + String(axiscope.yudx_tool_state || 'unknown') +
+          '. Tool changes are disabled. Check the carriage and dock Hall sensors.' +
+          '</li>'
+        );
+        $("#tool-list button[id='toolchange']").prop("disabled", true).addClass("disabled");
+      }
+
       startProbeResultsUpdates();
       return;
     }
