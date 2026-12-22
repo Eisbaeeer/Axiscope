@@ -127,6 +127,9 @@ class Axiscope:
 
 
     def get_status(self, eventtime):
+        yudx_state = self.get_yudx_tool_state() if self.yudx_mode else None
+        active_tool = (yudx_state['tool_number']
+                       if yudx_state and yudx_state['state'] == 'mounted' else -1)
         return {
             'probe_results':   self.probe_results,
             'can_save_config': self.has_cfg_data is not False,
@@ -138,8 +141,10 @@ class Axiscope:
             'yudx_mode':       self.yudx_mode,
             'tool_numbers':    self.yudx_tool_numbers if self.yudx_mode else [],
             'tool_names':      [f'T{x}' for x in self.yudx_tool_numbers] if self.yudx_mode else [],
-            'tool_number':     self.get_active_tool_number() if self.yudx_mode else None,
-            'active_tool_number': self.get_active_tool_number() if self.yudx_mode else None,
+            'tool_number':     active_tool if self.yudx_mode else None,
+            'active_tool_number': active_tool if self.yudx_mode else None,
+            'yudx_tool_state': yudx_state['state'] if yudx_state else None,
+            'yudx_tool_state_reason': yudx_state['reason'] if yudx_state else None,
             'yudx_z_calibration_enabled': self.yudx_enable_z_calibration if self.yudx_mode else True,
             'tool_offsets':    {str(x): {'gcode_x_offset': 0.0, 'gcode_y_offset': 0.0}
                                 for x in self.yudx_tool_numbers} if self.yudx_mode else {},
@@ -150,23 +155,64 @@ class Axiscope:
         status = obj.get_status(self.printer.get_reactor().monotonic())
         return status.get('state')
 
+    def get_yudx_tool_state(self):
+        """Return empty, mounted, inconsistent, or sensor_error for YUDX sensors."""
+        try:
+            carriage = self._get_button_state(self.yudx_carriage_sensor)
+            dock_states = {
+                number: self._get_button_state(
+                    f'{self.yudx_dock_sensor_prefix}{number}{self.yudx_dock_sensor_suffix}')
+                for number in self.yudx_tool_numbers
+            }
+        except Exception as e:
+            return {'state': 'sensor_error', 'tool_number': None, 'reason': str(e)}
+
+        states = [carriage] + list(dock_states.values())
+        if any(state not in ('PRESSED', 'RELEASED') for state in states):
+            return {'state': 'sensor_error', 'tool_number': None,
+                    'reason': 'One or more Hall sensors returned an unknown state.'}
+
+        released_docks = [number for number, state in dock_states.items()
+                          if state == 'RELEASED']
+        if carriage == 'RELEASED' and not released_docks:
+            return {'state': 'empty', 'tool_number': None, 'reason': None}
+        if carriage == 'PRESSED' and len(released_docks) == 1:
+            return {'state': 'mounted', 'tool_number': released_docks[0], 'reason': None}
+
+        return {'state': 'inconsistent', 'tool_number': None,
+                'reason': 'Carriage and dock Hall sensors do not describe one valid tool state.'}
+
     def get_active_tool_number(self):
-        """Return the physically mounted YUDX tool, or -1 if empty/ambiguous."""
+        """Return the mounted YUDX tool, or -1 when no unambiguous tool is mounted."""
         if not self.yudx_mode:
             active = self.toolchanger.active_tool
             return active.tool_number if active is not None else -1
-        if self._get_button_state(self.yudx_carriage_sensor) != 'PRESSED':
-            return -1
-        mounted = []
-        for number in self.yudx_tool_numbers:
-            sensor = f'{self.yudx_dock_sensor_prefix}{number}{self.yudx_dock_sensor_suffix}'
-            if self._get_button_state(sensor) == 'RELEASED':
-                mounted.append(number)
-        return mounted[0] if len(mounted) == 1 else -1
+        state = self.get_yudx_tool_state()
+        return state['tool_number'] if state['state'] == 'mounted' else -1
+
+    def _require_valid_yudx_state(self, gcmd, require_mounted=False):
+        if not self.yudx_mode:
+            return True
+        state = self.get_yudx_tool_state()
+        if state['state'] == 'sensor_error':
+            gcmd.respond_error('YUDX Hall sensor error: %s' % state['reason'])
+            return False
+        if state['state'] == 'inconsistent':
+            gcmd.respond_error('YUDX Hall sensor state is inconsistent: %s' % state['reason'])
+            return False
+        if require_mounted and state['state'] != 'mounted':
+            gcmd.respond_error('A YUDX tool must be mounted before this operation.')
+            return False
+        return True
 
     def _run_tool_select(self, tool_number):
         if tool_number not in self.yudx_tool_numbers:
             raise self.printer.command_error("Unknown YUDX tool number %s" % tool_number)
+        state = self.get_yudx_tool_state()
+        if state['state'] not in ('empty', 'mounted'):
+            raise self.printer.command_error(
+                'Refusing YUDX tool selection because Hall sensor state is %s: %s'
+                % (state['state'], state['reason'] or 'no valid tool state'))
         self.gcode.run_script_from_command(
             self.yudx_tool_select_gcode.format(tool=tool_number))
 
@@ -276,6 +322,8 @@ class Axiscope:
     cmd_MOVE_TO_ZSWITCH_help = "Move the toolhead over the Z switch"
 
     def cmd_MOVE_TO_ZSWITCH(self, gcmd):
+        if not self._require_valid_yudx_state(gcmd, require_mounted=True):
+            return
         if not self.is_homed():
             gcmd.respond_info('Must home first.')
             return
@@ -303,6 +351,11 @@ class Axiscope:
     cmd_PROBE_ZSWITCH_help = "Probe the Z switch to determine offset."
 
     def cmd_PROBE_ZSWITCH(self, gcmd):
+        if self.probe_multi_axis is None:
+            gcmd.respond_error('Z probing requires the Axiscope probe pin configuration.')
+            return
+        if not self._require_valid_yudx_state(gcmd, require_mounted=True):
+            return
         toolhead  = self.printer.lookup_object('toolhead')
         active_tool_number = self.get_active_tool_number()
         if active_tool_number < 0:
@@ -363,17 +416,10 @@ class Axiscope:
             gcmd.respond_error('No tools are configured for calibration.')
             return
 
-        # In YUDX mode, verify that all configured Hall sensors are readable
-        # before starting a sequence that may move the tool changer.
-        if self.yudx_mode:
-            try:
-                self._get_button_state(self.yudx_carriage_sensor)
-                for number in tool_numbers:
-                    sensor = f'{self.yudx_dock_sensor_prefix}{number}{self.yudx_dock_sensor_suffix}'
-                    self._get_button_state(sensor)
-            except Exception as e:
-                gcmd.respond_error('YUDX Hall sensor configuration is incomplete: %s' % e)
-                return
+        # Refuse to start a motion sequence if the YUDX sensors do not
+        # describe a valid empty or mounted state.
+        if not self._require_valid_yudx_state(gcmd):
+            return
 
         # Run start_gcode at the beginning of calibration
         self.cmd_AXISCOPE_START_GCODE(gcmd)
