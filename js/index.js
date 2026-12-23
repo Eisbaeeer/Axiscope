@@ -829,6 +829,8 @@ $(document).on("click", "button", function(e) {
 
         axiscopeToolChangeInProgress = true;
         window.axiscopeToolChangeInProgress = true;
+        window.axiscopeToolChangeGeneration =
+            (window.axiscopeToolChangeGeneration || 0) + 1;
         $("#tool-list button[id='toolchange']")
             .prop("disabled", true)
             .addClass("disabled");
@@ -839,11 +841,15 @@ $(document).on("click", "button", function(e) {
             .done(function() {
                 // The backend reports success only after the Hall sensors
                 // confirm that the requested YUDX tool is mounted.
+                window.axiscopeToolChangeGeneration =
+                    (window.axiscopeToolChangeGeneration || 0) + 1;
                 axiscopeToolChangeInProgress = false;
                 window.axiscopeToolChangeInProgress = false;
                 getTools("Werkzeug T" + tool + " erfolgreich ausgewählt und durch Hall-Sensoren bestätigt.", "success");
             })
             .fail(function(xhr) {
+                window.axiscopeToolChangeGeneration =
+                    (window.axiscopeToolChangeGeneration || 0) + 1;
                 axiscopeToolChangeInProgress = false;
                 window.axiscopeToolChangeInProgress = false;
 
