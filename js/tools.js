@@ -373,6 +373,14 @@ function showYudxSensorWarning(message) {
   $warning.text(message).show();
 }
 
+function isValidYudxActiveToolState(state, activeTool, toolNumbers) {
+  if (state === 'empty') return activeTool === -1;
+  if (state === 'mounted') {
+    return toolNumbers.some(number => Number(number) === activeTool);
+  }
+  return false;
+}
+
 function updateYudxToolStatus() {
   if (!window.axiscopeYudxMode || !printerIp || yudxStatusRequestPending) return;
   yudxStatusRequestPending = true;
@@ -392,13 +400,13 @@ function updateYudxToolStatus() {
       const toolNumbers = axiscope.tool_numbers || [];
       const activeTool = Number(axiscope.active_tool_number ?? -1);
       const state = axiscope.yudx_tool_state;
-      const validState = state === 'empty' || state === 'mounted';
-      const validMountedTool = state !== 'mounted' ||
-        toolNumbers.some(number => Number(number) === activeTool);
+      const validYudxState = isValidYudxActiveToolState(
+        state, activeTool, toolNumbers
+      );
 
-      updateTools(toolNumbers, activeTool, validState && validMountedTool);
+      updateTools(toolNumbers, activeTool, validYudxState);
 
-      if (!validState || !validMountedTool) {
+      if (!validYudxState) {
         const reason = axiscope.yudx_tool_state_reason
           ? " " + axiscope.yudx_tool_state_reason
           : "";
@@ -546,10 +554,10 @@ function getTools(statusMessage = null) {
       updateTools(tool_numbers, active_tool);
 
       // Display the initial sensor state; periodic polling below keeps it current.
-      const validYudxState = ['empty', 'mounted'].includes(axiscope.yudx_tool_state);
-      const validMountedTool = axiscope.yudx_tool_state !== 'mounted' ||
-        tool_numbers.some(number => Number(number) === active_tool);
-      if (!validYudxState || !validMountedTool) {
+      const validYudxState = isValidYudxActiveToolState(
+        axiscope.yudx_tool_state, active_tool, tool_numbers
+      );
+      if (!validYudxState) {
         const reason = axiscope.yudx_tool_state_reason
           ? " " + axiscope.yudx_tool_state_reason
           : "";
