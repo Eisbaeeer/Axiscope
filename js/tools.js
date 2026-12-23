@@ -374,7 +374,7 @@ function showYudxSensorWarning(message) {
 }
 
 function updateYudxToolStatus() {
-  if (!window.axiscopeYudxMode || yudxStatusRequestPending) return;
+  if (!window.axiscopeYudxMode || !printerIp || yudxStatusRequestPending) return;
   yudxStatusRequestPending = true;
 
   $.get(printerUrl(printerIp, "/printer/objects/query?axiscope"))
