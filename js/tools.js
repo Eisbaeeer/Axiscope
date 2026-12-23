@@ -205,16 +205,17 @@ function toolChangeURL(tool) {
     return url;
   }
 
-  // For T0, always use captured position without offsets
-  if (tool !== "0") {
-    // Get the position values directly from the inputs
-    var tool_x = parseFloat($("input[name=T"+tool+"-x-pos]").val()) || 0.0;
-    var tool_y = parseFloat($("input[name=T"+tool+"-y-pos]").val()) || 0.0;
+  // For T0, always use the captured reference position.
+  // For Tn, apply each entered axis position independently. Zero is a
+  // valid coordinate, so only an empty/invalid field means "keep captured".
+  if (String(tool) !== "0") {
+    const toolXValue = $("input[name=T"+tool+"-x-pos]").val();
+    const toolYValue = $("input[name=T"+tool+"-y-pos]").val();
+    const toolX = toolXValue === "" || toolXValue == null ? NaN : Number(toolXValue);
+    const toolY = toolYValue === "" || toolYValue == null ? NaN : Number(toolYValue);
 
-    if (tool_x !== 0.0 && tool_y !== 0.0) {
-      x_pos = tool_x;
-      y_pos = tool_y;
-    }
+    if (Number.isFinite(toolX)) x_pos = toolX;
+    if (Number.isFinite(toolY)) y_pos = toolY;
   }
   
   // Format positions to 3 decimal places
