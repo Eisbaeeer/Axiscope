@@ -133,6 +133,28 @@ class Axiscope:
         yudx_state = self.get_yudx_tool_state() if self.yudx_mode else None
         active_tool = (yudx_state['tool_number']
                        if yudx_state and yudx_state['state'] == 'mounted' else -1)
+        tool_offsets = {}
+        if self.yudx_mode:
+            # YUDX applies the selected tool's XY correction through
+            # SET_GCODE_OFFSET in _TOOL_SET_OFFSET. Klipper exposes the
+            # currently active absolute offset as gcode_move.homing_origin.
+            # Only the mounted tool can be reported reliably; offsets for
+            # other tools remain unknown until each one is selected.
+            tool_offsets = {
+                str(number): {'gcode_x_offset': 0.0, 'gcode_y_offset': 0.0}
+                for number in self.yudx_tool_numbers
+            }
+            if active_tool >= 0:
+                try:
+                    move_status = self.gcode_move.get_status(eventtime)
+                    origin = move_status.get('homing_origin', (0.0, 0.0))
+                    tool_offsets[str(active_tool)] = {
+                        'gcode_x_offset': float(origin[0]),
+                        'gcode_y_offset': float(origin[1]),
+                    }
+                except (TypeError, ValueError, IndexError, KeyError):
+                    # Keep safe zero defaults if status is unavailable.
+                    pass
         return {
             'probe_results':   self.probe_results,
             'calibration_state': self.calibration_state,
@@ -151,8 +173,7 @@ class Axiscope:
             'yudx_tool_state': yudx_state['state'] if yudx_state else None,
             'yudx_tool_state_reason': yudx_state['reason'] if yudx_state else None,
             'yudx_z_calibration_enabled': self.yudx_enable_z_calibration if self.yudx_mode else True,
-            'tool_offsets':    {str(x): {'gcode_x_offset': 0.0, 'gcode_y_offset': 0.0}
-                                for x in self.yudx_tool_numbers} if self.yudx_mode else {},
+            'tool_offsets':    tool_offsets,
         }
 
     def _get_button_state(self, button_name):
