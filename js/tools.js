@@ -243,10 +243,36 @@ function toolChangeURL(tool) {
 }
 
 
+function updateCalibrationStatus(axiscope) {
+  const $status = $('#axiscope-calibration-status');
+  if (!$status.length || !axiscope) return;
+
+  const state = axiscope.calibration_state || 'idle';
+  const labels = {
+    idle: 'Bereit',
+    running: 'Kalibrierung läuft …',
+    completed: 'Kalibrierung abgeschlossen',
+    failed: 'Kalibrierung fehlgeschlagen'
+  };
+  const label = labels[state] || 'Status unbekannt';
+  const error = state === 'failed' && axiscope.calibration_error
+    ? ': ' + axiscope.calibration_error
+    : '';
+
+  $status
+    .text(label + error)
+    .removeClass('text-success text-danger text-warning text-muted')
+    .addClass(state === 'completed' ? 'text-success'
+      : state === 'failed' ? 'text-danger'
+      : state === 'running' ? 'text-warning'
+      : 'text-muted');
+}
+
 function getProbeResults() {
   var url = printerUrl(printerIp, "/printer/objects/query?axiscope");
   return $.get(url).then(function(data) {
     const axiscope = data.result?.status?.axiscope;
+    updateCalibrationStatus(axiscope);
     const hasProbeResults = axiscope?.probe_results != null;
     const calibrationAllowed = axiscope?.yudx_mode
       ? axiscope.yudx_z_calibration_enabled === true
@@ -335,6 +361,8 @@ function calibrateButton(isEnabled = false) {
         >
           CALIBRATE ALL Z-OFFSETS
         </button>
+        <div id="axiscope-calibration-status" class="small text-muted text-center mt-2"
+             role="status" aria-live="polite">Bereit</div>
       </div>
     </div>
   </div>
