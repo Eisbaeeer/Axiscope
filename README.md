@@ -111,6 +111,8 @@ Do not configure the Viesturz `[toolchanger]` or `[tools_calibrate]` modules sol
 
 **Important:** YUDX mode compatibility is for Axiscope's tool selection, camera alignment UI and Z measurement sequence. Axiscope does not rewrite your existing YUDX macros or automatically apply per-tool motion offsets to them. Review and transfer measured offsets into your own YUDX offset strategy only after checking the results.
 
+The **Copy** button for a YUDX tool exports the measured XY values as a `SET_GCODE_OFFSET X=... Y=... MOVE=0` command. Add that command to the corresponding tool branch in your existing `_TOOL_SET_OFFSET` macro; do not replace the macro blindly. The displayed Z delta is diagnostic only and is not exported as an active Z offset.
+
 ```ini
 [axiscope]
 pin: !PG15                # Endstop pin
