@@ -113,6 +113,8 @@ Do not configure the Viesturz `[toolchanger]` or `[tools_calibrate]` modules sol
 
 The **Copy** button for a YUDX tool exports the measured XY values as a `SET_GCODE_OFFSET X=... Y=... MOVE=0` command. Add that command to the corresponding tool branch in your existing `_TOOL_SET_OFFSET` macro; do not replace the macro blindly. The displayed Z delta is diagnostic only and is not exported as an active Z offset.
 
+When a YUDX tool is selected, Axiscope reads its currently active X/Y offsets from Klipper's `gcode_move.homing_origin`. Offsets for tools that are not currently mounted are shown as `—` because Axiscope cannot reliably infer their values from arbitrary user macros. After a tool selection, the UI refreshes so the selected tool's active offsets are used as the baseline for the next measurement. Z is intentionally not read or modified by this XY path.
+
 ```ini
 [axiscope]
 pin: !PG15                # Endstop pin
