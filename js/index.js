@@ -1,4 +1,6 @@
 // Global variables and utility functions
+let axiscopeToolChangeInProgress = false;
+window.axiscopeToolChangeInProgress = false;
 let printerIp = '';
 let WebcamPath = '/webcam?action=stream';
 let path = '/webcam?action=stream';
@@ -818,12 +820,46 @@ $(document).on("click", "button", function(e) {
         $("#captured-y").find(">:first-child").text(y_pos);
         $("#captured-z").find(">:first-child").text(z_pos);
     } else if ($(this).is("#toolchange")) {
-        const url = toolChangeURL($(this).data("tool"));
-        $.get(url, function(data) {
-            // Refresh the selected tool's live XY offsets after its YUDX
-            // TOOL_SELECT macro has applied SET_GCODE_OFFSET.
-            if (window.axiscopeYudxMode) getTools();
-        });
+        if (axiscopeToolChangeInProgress) return;
+
+        axiscopeToolChangeInProgress = true;
+        window.axiscopeToolChangeInProgress = true;
+        $("#tool-list button[id='toolchange']")
+            .prop("disabled", true)
+            .addClass("disabled");
+
+        const tool = $(this).data("tool");
+        const url = toolChangeURL(tool);
+        $.get(url)
+            .done(function() {
+                // Refresh the selected tool's live XY offsets after its YUDX
+                // TOOL_SELECT macro has applied SET_GCODE_OFFSET.
+                axiscopeToolChangeInProgress = false;
+                window.axiscopeToolChangeInProgress = false;
+                if (window.axiscopeYudxMode) {
+                    getTools();
+                } else {
+                    updatePage();
+                }
+            })
+            .fail(function(xhr) {
+                axiscopeToolChangeInProgress = false;
+                window.axiscopeToolChangeInProgress = false;
+
+                const detail = xhr.responseJSON?.error || xhr.responseText
+                    || xhr.statusText || "Unknown Moonraker error";
+                console.error("Tool change to T" + tool + " failed:", detail);
+
+                const message = "Werkzeugwechsel zu T" + tool + " fehlgeschlagen: " + detail;
+                if (window.axiscopeYudxMode) {
+                    // Re-read the Hall sensors before allowing another selection.
+                    // Keep the failure visible after the status refresh.
+                    getTools(message);
+                } else {
+                    updatePage();
+                    window.alert(message);
+                }
+            });
     }
 });
 
