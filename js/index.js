@@ -45,11 +45,16 @@ function updatePage() {
     updateLedControl(axiscope);
 
     if (axiscope && axiscope.yudx_mode) {
-      // The YUDX backend reports the mounted tool from its Hall sensors.
-      const validYudxState = ['empty', 'mounted'].includes(axiscope.yudx_tool_state);
-      updateTools(axiscope.tool_numbers || [],
-                  Number(axiscope.active_tool_number ?? -1),
-                  validYudxState);
+      // Apply the same strict sensor/active-tool consistency check used by
+      // the dedicated YUDX poller. Never re-enable tool changes from a weaker
+      // status path while the Hall sensor state is contradictory.
+      const toolNumbers = axiscope.tool_numbers || [];
+      const activeTool = Number(axiscope.active_tool_number ?? -1);
+      const validYudxState = axiscope.yudx_tool_state === 'empty'
+        ? activeTool === -1
+        : axiscope.yudx_tool_state === 'mounted' &&
+          toolNumbers.some(number => Number(number) === activeTool);
+      updateTools(toolNumbers, activeTool, validYudxState);
     } else {
       // Keep the original Viesturz path, but query its object only when needed.
       $.get(printerUrl(printerIp, "/printer/objects/query?toolchanger"), function(tcData) {
