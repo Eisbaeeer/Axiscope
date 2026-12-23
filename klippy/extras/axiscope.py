@@ -100,6 +100,7 @@ class Axiscope:
         self.gcode.register_command('MOVE_TO_ZSWITCH', self.cmd_MOVE_TO_ZSWITCH, desc=self.cmd_MOVE_TO_ZSWITCH_help)
         self.gcode.register_command('PROBE_ZSWITCH',   self.cmd_PROBE_ZSWITCH, desc=self.cmd_PROBE_ZSWITCH_help)
         self.gcode.register_command('CALIBRATE_ALL_Z_OFFSETS',   self.cmd_CALIBRATE_ALL_Z_OFFSETS, desc=self.cmd_CALIBRATE_ALL_Z_OFFSETS_help)
+        self.gcode.register_command('AXISCOPE_SELECT_TOOL', self.cmd_AXISCOPE_SELECT_TOOL, desc="Select a YUDX tool with Hall-sensor validation")
 
         self.gcode.register_command('AXISCOPE_START_GCODE', self.cmd_AXISCOPE_START_GCODE, desc="Execute the Axiscope start G-code macro")
         self.gcode.register_command('AXISCOPE_BEFORE_PICKUP_GCODE', self.cmd_AXISCOPE_BEFORE_PICKUP_GCODE, desc="Execute the Axiscope before pickup G-code macro")
@@ -219,6 +220,19 @@ class Axiscope:
                 % (state['state'], state['reason'] or 'no valid tool state'))
         self.gcode.run_script_from_command(
             self.yudx_tool_select_gcode.format(tool=tool_number))
+
+    def cmd_AXISCOPE_SELECT_TOOL(self, gcmd):
+        """Select a YUDX tool through the configured macro and verify the Hall sensors."""
+        if not self.yudx_mode:
+            raise self.printer.command_error(
+                'AXISCOPE_SELECT_TOOL is only available when yudx_mode is enabled.')
+        tool_number = gcmd.get_int('TOOL')
+        self._run_tool_select(tool_number)
+        selected = self.get_yudx_tool_state()
+        if selected['state'] != 'mounted' or selected['tool_number'] != tool_number:
+            raise self.printer.command_error(
+                'YUDX did not confirm that T%s is mounted after TOOL_SELECT.' % tool_number)
+        gcmd.respond_info('YUDX tool T%s selected and confirmed by Hall sensors.' % tool_number)
 
     def _set_led_pin(self, print_time, value):
         if value == self.led_value:
