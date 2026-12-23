@@ -496,17 +496,27 @@ function updateTools(tool_numbers, tn){
 
 
 function updateOffset(tool, axis) {
-    var position = parseFloat($("input[name=T"+tool+"-"+axis+"-pos]").val()) || 0.0;
-    var captured_pos = $("#captured-"+axis).text();
+    const positionValue = $("input[name=T"+tool+"-"+axis+"-pos]").val();
+    const capturedValue = $("#captured-"+axis).text();
 
-    // Only calculate new offset if this axis position is set and we have a captured position
-    if (position !== 0.0 && captured_pos !== "") {
-        captured_pos = parseFloat(captured_pos);
-        var old_offset = parseFloat($("#T"+tool+"-"+axis+"-offset").text());
+    // An explicitly entered 0 is a valid coordinate, not an empty field.
+    const hasPosition = positionValue !== "" && positionValue != null
+        && Number.isFinite(Number(positionValue));
+    const hasCapturedPosition = capturedValue !== ""
+        && Number.isFinite(parseFloat(capturedValue));
+
+    if (hasPosition && hasCapturedPosition) {
+        const position = Number(positionValue);
+        const captured_pos = parseFloat(capturedValue);
+        const old_offset = parseFloat($("#T"+tool+"-"+axis+"-offset").text());
+
+        if (!Number.isFinite(old_offset)) {
+            return;
+        }
 
         var new_offset = (captured_pos-old_offset) - position;
-        
-        // Modify new_offset for display
+
+        // Preserve Axiscope's existing offset sign convention.
         if (new_offset < 0) {
             new_offset = Math.abs(new_offset);
         } else {
@@ -517,19 +527,15 @@ function updateOffset(tool, axis) {
         if(new_offset == old_offset){
             offset_delta = 0;
         }else{
-            // For delta: if new is more negative than old, it's negative delta
-            offset_delta = Math.abs(new_offset) > Math.abs(old_offset) ? 
-                -(Math.abs(new_offset) - Math.abs(old_offset)) : 
+            offset_delta = Math.abs(new_offset) > Math.abs(old_offset) ?
+                -(Math.abs(new_offset) - Math.abs(old_offset)) :
                 Math.abs(old_offset) - Math.abs(new_offset);
         }
 
         const newOffsetText = new_offset.toFixed(3);
-        
-        // Update display
         $(`#T${tool}-${axis}-new`).attr('delta', offset_delta);
         $(`#T${tool}-${axis}-new`).find('>:first-child').text(newOffsetText);
     } else {
-        // Reset to 0.0 if position is not set or no captured position
         $(`#T${tool}-${axis}-new`).attr('delta', 0);
         $(`#T${tool}-${axis}-new`).find('>:first-child').text('0.0');
     }
