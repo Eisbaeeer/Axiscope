@@ -504,7 +504,7 @@ function getTools() {
 }
 
 
-function updateTools(tool_numbers, tn){
+function updateTools(tool_numbers, tn, toolChangeAllowed = true){
   const activeTool = Number(tn);
   const $captureBtn = $("#capture-pos");
   $captureBtn.toggleClass("disabled", activeTool !== 0)
@@ -515,7 +515,10 @@ function updateTools(tool_numbers, tn){
     updateOffset(tool_no, "y");
     const isActive = activeTool === Number(tool_no);
     const $toolButton = $("button[name=T"+tool_no+"]");
-    if (isActive) {
+    // Reflect the current YUDX Hall-sensor state on every status refresh.
+    // The backend macro still performs its own interlock; this is UI protection.
+    $toolButton.prop("disabled", !toolChangeAllowed || isActive);
+    if (isActive || !toolChangeAllowed) {
       $toolButton.addClass("disabled");
       $("#T"+tool_no+"-fetch-x").removeClass("disabled");
       $("#T"+tool_no+"-fetch-y").removeClass("disabled");
