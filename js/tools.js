@@ -406,8 +406,10 @@ function getTools() {
 
       tool_numbers.forEach(function(tool_number) {
         const offset = offsets[String(tool_number)] || {};
-        const cx_offset = Number(offset.gcode_x_offset || 0).toFixed(3);
-        const cy_offset = Number(offset.gcode_y_offset || 0).toFixed(3);
+        const formatOffset = value => Number.isFinite(Number(value)) && value !== null
+          ? Number(value).toFixed(3) : '—';
+        const cx_offset = formatOffset(offset.gcode_x_offset);
+        const cy_offset = formatOffset(offset.gcode_y_offset);
         const disabled = Number(tool_number) === active_tool ? "" : "disabled";
         const tc_disabled = Number(tool_number) === active_tool ? "disabled" : "";
 
