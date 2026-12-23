@@ -458,7 +458,7 @@ function getTools() {
       const validYudxState = ['empty', 'mounted'].includes(axiscope.yudx_tool_state);
       if (!validYudxState) {
         $("#tool-list").prepend(
-          '<li class="list-group-item list-group-item-warning">' +
+          '<li id="yudx-sensor-warning" class="list-group-item list-group-item-warning">' +
           'YUDX sensor state is ' + String(axiscope.yudx_tool_state || 'unknown') +
           '. Tool changes are disabled. Check the carriage and dock Hall sensors.' +
           '</li>'
@@ -506,6 +506,7 @@ function getTools() {
 
 function updateTools(tool_numbers, tn, toolChangeAllowed = true){
   const activeTool = Number(tn);
+  $("#yudx-sensor-warning").toggle(!toolChangeAllowed);
   const $captureBtn = $("#capture-pos");
   $captureBtn.toggleClass("disabled", activeTool !== 0)
     .prop("disabled", activeTool !== 0);
