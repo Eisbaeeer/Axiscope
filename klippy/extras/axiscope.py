@@ -1,6 +1,7 @@
 
 import os
 import ast
+import math
 from . import tools_calibrate
 from . import toolchanger
 from . import output_pin
@@ -157,13 +158,17 @@ class Axiscope:
             if active_tool >= 0:
                 try:
                     move_status = self.gcode_move.get_status(eventtime)
-                    origin = move_status.get('homing_origin', (0.0, 0.0))
-                    tool_offsets[str(active_tool)] = {
-                        'gcode_x_offset': float(origin[0]),
-                        'gcode_y_offset': float(origin[1]),
-                    }
+                    origin = move_status.get('homing_origin')
+                    if origin is not None and len(origin) >= 2:
+                        x_offset = float(origin[0])
+                        y_offset = float(origin[1])
+                        if (math.isfinite(x_offset) and math.isfinite(y_offset)):
+                            tool_offsets[str(active_tool)] = {
+                                'gcode_x_offset': x_offset,
+                                'gcode_y_offset': y_offset,
+                            }
                 except (TypeError, ValueError, IndexError, KeyError):
-                    # Keep safe zero defaults if status is unavailable.
+                    # Keep offsets unknown if Klipper status is unavailable or invalid.
                     pass
         return {
             'probe_results':   self.probe_results,
