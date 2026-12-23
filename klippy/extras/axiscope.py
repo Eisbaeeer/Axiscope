@@ -431,12 +431,22 @@ class Axiscope:
         if not self._require_valid_yudx_state(gcmd):
             return
 
+        # T0 is the reference measurement for every YUDX Z delta.
+        # Always measure it first, regardless of the configured tool order.
+        calibration_tool_numbers = list(tool_numbers)
+        if self.yudx_mode:
+            calibration_tool_numbers = [0] + [
+                number for number in calibration_tool_numbers if number != 0
+            ]
+
+        # Do not mix results from a previous calibration run with this run.
+        self.probe_results = {}
         self.calibration_state = 'running'
         self.calibration_error = None
         try:
             self.cmd_AXISCOPE_START_GCODE(gcmd)
 
-            for tool_no in tool_numbers:
+            for tool_no in calibration_tool_numbers:
                 self.cmd_AXISCOPE_BEFORE_PICKUP_GCODE(gcmd)
                 if self.yudx_mode:
                     self._run_tool_select(tool_no)
