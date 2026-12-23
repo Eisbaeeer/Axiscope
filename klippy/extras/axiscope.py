@@ -90,6 +90,16 @@ class Axiscope:
         # pickup, travel and probe clearances have been validated.
         self.yudx_enable_z_calibration = config.getboolean('yudx_enable_z_calibration', False)
         if self.yudx_mode:
+            if (not self.yudx_tool_numbers
+                    or any(number < 0 for number in self.yudx_tool_numbers)
+                    or len(set(self.yudx_tool_numbers)) != len(self.yudx_tool_numbers)):
+                raise config.error(
+                    "yudx_tool_numbers must contain unique, non-negative tool numbers."
+                )
+            if 0 not in self.yudx_tool_numbers:
+                raise config.error(
+                    "yudx_tool_numbers must include tool 0 (T0 is the XY/Z reference tool)."
+                )
             self.toolchanger = None
         else:
             self.toolchanger = self.printer.load_object(config, 'toolchanger')
