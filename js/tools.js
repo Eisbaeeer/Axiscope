@@ -478,7 +478,7 @@ function calibrateAllTools() {
     });
 }
 
-function getTools(statusMessage = null) {
+function getTools(statusMessage = null, statusType = 'danger') {
   // Axiscope exposes a common tool list for both Viesturz and YUDX.
   // YUDX must not query the Viesturz [toolchanger] object.
   $.get(printerUrl(printerIp, "/printer/objects/query?axiscope"), function(axiscopeData) {
@@ -569,9 +569,12 @@ function getTools(statusMessage = null) {
       }
 
       if (statusMessage) {
+        const isSuccess = statusType === 'success';
         $('<li>', {
-          class: 'list-group-item list-group-item-danger',
-          role: 'alert'
+          class: 'list-group-item ' +
+            (isSuccess ? 'list-group-item-success' : 'list-group-item-danger'),
+          role: isSuccess ? 'status' : 'alert',
+          'aria-live': isSuccess ? 'polite' : 'assertive'
         }).text(statusMessage).prependTo("#tool-list");
       }
 
