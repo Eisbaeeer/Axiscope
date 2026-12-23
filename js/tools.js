@@ -499,12 +499,25 @@ function getTools(statusMessage = null, statusType = 'danger') {
       const active_tool = Number(axiscope.active_tool_number ?? -1);
       const offsets = axiscope.tool_offsets || {};
 
-      // Keep the T0 reference coordinates when rebuilding the list after
-      // a tool change. They are the reference for every subsequent XY
-      // measurement and must survive status refreshes.
+      // Preserve the T0 reference and each tool's in-progress XY calibration
+      // draft when rebuilding the list after a tool change or status refresh.
       const capturedPositions = {};
       ["x", "y", "z"].forEach(axis => {
         capturedPositions[axis] = $("#captured-" + axis).find("small").text();
+      });
+      const calibrationDrafts = {};
+      tool_numbers.forEach(tool => {
+        calibrationDrafts[tool] = {};
+        ["x", "y"].forEach(axis => {
+          const $input = $(`input[name=T${tool}-${axis}-pos]`);
+          const $result = $(`#T${tool}-${axis}-new`);
+          calibrationDrafts[tool][axis] = {
+            position: $input.length ? $input.val() : "",
+            result: $result.length ? $result.find(">:first-child").text() : "—",
+            valid: $result.attr("data-valid") === "true",
+            delta: $result.attr("delta") || 0
+          };
+        });
       });
       $("#tool-list").empty();
 
@@ -532,6 +545,27 @@ function getTools(statusMessage = null, statusType = 'danger') {
         if (capturedPositions[axis] !== "") {
           $("#captured-" + axis).find("small").text(capturedPositions[axis]);
         }
+      });
+
+      // Restore measured coordinates and their calculated results for tools
+      // that are not currently mounted. The active tool is recalculated below
+      // against its freshly queried Klipper offset baseline.
+      tool_numbers.forEach(tool => {
+        ["x", "y"].forEach(axis => {
+          const draft = calibrationDrafts[tool]?.[axis];
+          if (!draft) return;
+          const $input = $(`input[name=T${tool}-${axis}-pos]`);
+          const $result = $(`#T${tool}-${axis}-new`);
+          if ($input.length) $input.val(draft.position);
+          if ($result.length) {
+            $result.find(">:first-child").text(draft.result);
+            $result.attr("data-valid", draft.valid ? "true" : "false");
+            $result.attr("delta", draft.delta);
+          }
+        });
+        const xValid = calibrationDrafts[tool]?.x?.valid === true;
+        const yValid = calibrationDrafts[tool]?.y?.valid === true;
+        $(`#T${tool}-copy-all`).prop("disabled", !(xValid && yValid));
       });
 
       getProbeResults().then(() => {
@@ -644,9 +678,13 @@ function updateTools(tool_numbers, tn, toolChangeAllowed = true){
     .prop("disabled", activeTool !== 0);
 
   tool_numbers.forEach(function(tool_no) {
-    updateOffset(tool_no, "x");
-    updateOffset(tool_no, "y");
     const isActive = activeTool === Number(tool_no);
+    // Only the mounted tool has a reliable live offset baseline in YUDX mode.
+    // Keep inactive tools' saved calculations instead of invalidating them.
+    if (isActive) {
+      updateOffset(tool_no, "x");
+      updateOffset(tool_no, "y");
+    }
     const $toolButton = $("button[name=T"+tool_no+"]");
     // Reflect the current YUDX Hall-sensor state on every status refresh.
     // The backend macro still performs its own interlock; this is UI protection.
