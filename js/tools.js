@@ -283,6 +283,7 @@ function updateProbeResults(tool_number, probeResults) {
 
   // A non-reference tool has no Z delta until T0 has been measured.
   if (tool_number !== '0' && tool_number !== 0
+      && result.z_offset !== null && result.z_offset !== undefined
       && Number.isFinite(Number(result.z_offset))) {
     $(`#T${tool_number}-z-new`).find('>:first-child').text(Number(result.z_offset).toFixed(3));
   }
