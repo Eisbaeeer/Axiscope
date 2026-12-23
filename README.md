@@ -1,6 +1,6 @@
 # Axiscope
 
-Camera-assisted XY (and optional Z) tool alignment for multi-tool 3D printers running the [Klipper Tool Changer](https://github.com/viesturz/klipper-toolchanger) plugin. No manual math — align each tool over the crosshair and Axiscope calculates the offset for you.
+Camera-assisted XY (and optional Z) tool alignment for multi-tool 3D printers running either the [Viesturz Klipper Tool Changer](https://github.com/viesturz/klipper-toolchanger) or a supported YUDX tool-changer setup. No manual math — align each tool over the crosshair and Axiscope calculates the offset for you.
 
 <br/>
 <img src="media/axiscope.png" alt="Axiscope UI" width="500"/><br/>
