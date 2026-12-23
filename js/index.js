@@ -819,7 +819,11 @@ $(document).on("click", "button", function(e) {
         $("#captured-z").find(">:first-child").text(z_pos);
     } else if ($(this).is("#toolchange")) {
         const url = toolChangeURL($(this).data("tool"));
-        $.get(url, function(data){});
+        $.get(url, function(data) {
+            // Refresh the selected tool's live XY offsets after its YUDX
+            // TOOL_SELECT macro has applied SET_GCODE_OFFSET.
+            if (window.axiscopeYudxMode) getTools();
+        });
     }
 });
 
