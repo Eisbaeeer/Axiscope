@@ -552,22 +552,18 @@ function updateTools(tool_numbers, tn, toolChangeAllowed = true){
 function updateOffset(tool, axis) {
     const positionValue = $("input[name=T"+tool+"-"+axis+"-pos]").val();
     const capturedValue = $("#captured-"+axis).text();
+    const $newOffset = $(`#T${tool}-${axis}-new`);
 
     // An explicitly entered 0 is a valid coordinate, not an empty field.
     const hasPosition = positionValue !== "" && positionValue != null
         && Number.isFinite(Number(positionValue));
     const hasCapturedPosition = capturedValue !== ""
         && Number.isFinite(parseFloat(capturedValue));
+    const old_offset = parseFloat($("#T"+tool+"-"+axis+"-offset").text());
 
-    if (hasPosition && hasCapturedPosition) {
+    if (hasPosition && hasCapturedPosition && Number.isFinite(old_offset)) {
         const position = Number(positionValue);
         const captured_pos = parseFloat(capturedValue);
-        const old_offset = parseFloat($("#T"+tool+"-"+axis+"-offset").text());
-
-        if (!Number.isFinite(old_offset)) {
-            return;
-        }
-
         var new_offset = (captured_pos-old_offset) - position;
 
         // Preserve Axiscope's existing offset sign convention.
@@ -586,11 +582,16 @@ function updateOffset(tool, axis) {
                 Math.abs(old_offset) - Math.abs(new_offset);
         }
 
-        const newOffsetText = new_offset.toFixed(3);
-        $(`#T${tool}-${axis}-new`).attr('delta', offset_delta);
-        $(`#T${tool}-${axis}-new`).find('>:first-child').text(newOffsetText);
+        $newOffset.attr('delta', offset_delta).attr('data-valid', 'true');
+        $newOffset.find('>:first-child').text(new_offset.toFixed(3));
     } else {
-        $(`#T${tool}-${axis}-new`).attr('delta', 0);
-        $(`#T${tool}-${axis}-new`).find('>:first-child').text('0.0');
+        // Do not let the default display value 0.0 be mistaken for a
+        // measured offset, especially when a YUDX tool's live baseline is unknown.
+        $newOffset.attr('delta', 0).attr('data-valid', 'false');
+        $newOffset.find('>:first-child').text('—');
     }
+
+    const xValid = $(`#T${tool}-x-new`).attr('data-valid') === 'true';
+    const yValid = $(`#T${tool}-y-new`).attr('data-valid') === 'true';
+    $(`#T${tool}-copy-all`).prop('disabled', !(xValid && yValid));
 }
