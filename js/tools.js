@@ -393,7 +393,7 @@ function calibrateAllTools() {
     });
 }
 
-function getTools() {
+function getTools(statusMessage = null) {
   // Axiscope exposes a common tool list for both Viesturz and YUDX.
   // YUDX must not query the Viesturz [toolchanger] object.
   $.get(printerUrl(printerIp, "/printer/objects/query?axiscope"), function(axiscopeData) {
@@ -481,6 +481,13 @@ function getTools() {
         $("#tool-list button[id='toolchange']").prop("disabled", true).addClass("disabled");
       }
 
+      if (statusMessage) {
+        $('<li>', {
+          class: 'list-group-item list-group-item-danger',
+          role: 'alert'
+        }).text(statusMessage).prependTo("#tool-list");
+      }
+
       startProbeResultsUpdates();
       return;
     }
@@ -533,8 +540,8 @@ function updateTools(tool_numbers, tn, toolChangeAllowed = true){
     const $toolButton = $("button[name=T"+tool_no+"]");
     // Reflect the current YUDX Hall-sensor state on every status refresh.
     // The backend macro still performs its own interlock; this is UI protection.
-    $toolButton.prop("disabled", !toolChangeAllowed || isActive);
-    if (isActive || !toolChangeAllowed) {
+    $toolButton.prop("disabled", !toolChangeAllowed || isActive || window.axiscopeToolChangeInProgress === true);
+    if (isActive || !toolChangeAllowed || window.axiscopeToolChangeInProgress === true) {
       $toolButton.addClass("disabled");
     } else {
       $toolButton.removeClass("disabled");
