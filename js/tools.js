@@ -581,9 +581,23 @@ function getTools(statusMessage = null, statusType = 'danger') {
       tool_numbers.forEach(tool => {
         $(`#T${tool}-copy-all`).off("click").on("click", function() {
           const $this = $(this);
-          const xOffset = $(`#T${tool}-x-new`).find(">:first-child").text();
-          const yOffset = $(`#T${tool}-y-new`).find(">:first-child").text();
+          const $xResult = $(`#T${tool}-x-new`);
+          const $yResult = $(`#T${tool}-y-new`);
+          const xOffset = $xResult.find(">:first-child").text();
+          const yOffset = $yResult.find(">:first-child").text();
           const zValue = $(`#T${tool}-z-new`).find(">:first-child").text();
+
+          // Revalidate at click time as a final guard against stale or
+          // programmatically triggered copy actions.
+          if ($xResult.attr("data-valid") !== "true"
+              || $yResult.attr("data-valid") !== "true"
+              || !Number.isFinite(Number(xOffset))
+              || !Number.isFinite(Number(yOffset))) {
+            console.warn(`Cannot copy T${tool} offsets: valid X and Y measurements are required.`);
+            $this.prop("disabled", true);
+            return;
+          }
+
           const commands = [
             `# YUDX T${tool} - XY offsets measured by Axiscope`,
             `# Add this command to the T${tool} branch of _TOOL_SET_OFFSET.`,
