@@ -44,8 +44,10 @@ function updatePage() {
 
     if (axiscope && axiscope.yudx_mode) {
       // The YUDX backend reports the mounted tool from its Hall sensors.
+      const validYudxState = ['empty', 'mounted'].includes(axiscope.yudx_tool_state);
       updateTools(axiscope.tool_numbers || [],
-                  Number(axiscope.active_tool_number ?? -1));
+                  Number(axiscope.active_tool_number ?? -1),
+                  validYudxState);
     } else {
       // Keep the original Viesturz path, but query its object only when needed.
       $.get(printerUrl(printerIp, "/printer/objects/query?toolchanger"), function(tcData) {
