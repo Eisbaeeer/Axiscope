@@ -326,13 +326,19 @@ function updateProbeResults(tool_number, probeResults) {
   }
 }
 
+// Keep a single polling timer even when getTools() refreshes the UI
+// after each YUDX tool selection.
+let probeResultsInterval = null;
+
 // Start periodic probe results updates
 function startProbeResultsUpdates() {
-  // Update immediately
+  // Update immediately whenever the tool list is refreshed.
   updateAllProbeResults();
-  
-  // Then update every 2 seconds
-  setInterval(updateAllProbeResults, 2000);
+
+  // Do not create another timer on every tool change / UI refresh.
+  if (probeResultsInterval === null) {
+    probeResultsInterval = setInterval(updateAllProbeResults, 2000);
+  }
 }
 
 // Function to update all probe results
