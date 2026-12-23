@@ -273,15 +273,18 @@ function getProbeResults() {
 }
 
 function updateProbeResults(tool_number, probeResults) {
-  if (probeResults[tool_number]) {
   const result = probeResults[tool_number];
-    // Update Z-Trigger for all tools
-    $(`#T${tool_number}-z-trigger`).find('>:first-child').text(result.z_trigger.toFixed(3));
-    
-    // Update Z-Offset only for non-zero tools
-    if (tool_number !== '0' && tool_number !== 0) {
-      $(`#T${tool_number}-z-new`).find('>:first-child').text(result.z_offset.toFixed(3));
-    }
+  if (!result) return;
+
+  // Update Z-Trigger when a numeric measurement is available.
+  if (Number.isFinite(Number(result.z_trigger))) {
+    $(`#T${tool_number}-z-trigger`).find('>:first-child').text(Number(result.z_trigger).toFixed(3));
+  }
+
+  // A non-reference tool has no Z delta until T0 has been measured.
+  if (tool_number !== '0' && tool_number !== 0
+      && Number.isFinite(Number(result.z_offset))) {
+    $(`#T${tool_number}-z-new`).find('>:first-child').text(Number(result.z_offset).toFixed(3));
   }
 }
 
