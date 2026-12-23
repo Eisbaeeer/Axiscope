@@ -400,10 +400,10 @@ function getTools() {
           const zValue = $(`#T${tool}-z-new`).find(">:first-child").text();
           const commands = [
             `# YUDX T${tool} - XY offsets measured by Axiscope`,
-            `gcode_x_offset: ${xOffset}`,
-            `gcode_y_offset: ${yOffset}`,
+            `# Add this command to the T${tool} branch of _TOOL_SET_OFFSET.`,
+            `SET_GCODE_OFFSET X=${xOffset} Y=${yOffset} MOVE=0`,
             `# Z-Delta measured against T0: ${zValue}`,
-            `# Z is diagnostic only; do not copy directly to gcode_z_offset.`
+            `# Z is diagnostic only; do not copy it into the common Z offset.`
           ];
           if (navigator.clipboard?.writeText) {
             navigator.clipboard.writeText(commands.join("\n")).then(() => {
