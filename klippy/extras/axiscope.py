@@ -141,7 +141,7 @@ class Axiscope:
             # Only the mounted tool can be reported reliably; offsets for
             # other tools remain unknown until each one is selected.
             tool_offsets = {
-                str(number): {'gcode_x_offset': 0.0, 'gcode_y_offset': 0.0}
+                str(number): {'gcode_x_offset': None, 'gcode_y_offset': None}
                 for number in self.yudx_tool_numbers
             }
             if active_tool >= 0:
