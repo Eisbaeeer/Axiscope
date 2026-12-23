@@ -48,7 +48,31 @@ done
 # Validate an existing Moonraker update-manager section before making changes.
 # Never silently keep a section that points to another checkout or branch.
 MOONRAKER_CONF="${HOME}/printer_data/config/moonraker.conf"
-if [ -f "${MOONRAKER_CONF}" ] && grep -qE '^\\[update_manager axiscope\\][[:space:]]*
+if [ -f "${MOONRAKER_CONF}" ] && grep -Fqx "[update_manager axiscope]" "${MOONRAKER_CONF}"; then
+    AXISCOPE_UPDATE_SECTION=$(awk '
+        $0 == "[update_manager axiscope]" { in_section=1; next }
+        /^\[/ { if (in_section) exit }
+        in_section { print }
+    ' "${MOONRAKER_CONF}")
+
+    REQUIRED_UPDATE_LINES=(
+        "type: git_repo"
+        "path: ${INSTALL_DIR}"
+        "origin: ${REPO_URL}"
+        "primary_branch: ${BRANCH}"
+        "is_system_service: True"
+        "managed_services: axiscope"
+    )
+    for required_line in "${REQUIRED_UPDATE_LINES[@]}"; do
+        if ! grep -Fqx "${required_line}" <<< "${AXISCOPE_UPDATE_SECTION}"; then
+            echo "Existing [update_manager axiscope] does not match this installation."
+            echo "Expected: ${required_line}"
+            echo "Nothing was changed. Review the section in ${MOONRAKER_CONF} manually."
+            exit 1
+        fi
+    done
+    echo "Existing Moonraker update-manager configuration matches this installation."
+fi
 echo "Installing AxisScope..."
 echo "Using branch: ${BRANCH}"
 
