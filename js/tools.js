@@ -385,9 +385,13 @@ function isValidYudxActiveToolState(state, activeTool, toolNumbers) {
 function updateYudxToolStatus() {
   if (!window.axiscopeYudxMode || !printerIp || yudxStatusRequestPending) return;
   yudxStatusRequestPending = true;
+  // Ignore responses that started before or during a tool change. They may
+  // describe the previous mounted tool even if they arrive after selection.
+  const requestGeneration = window.axiscopeToolChangeGeneration || 0;
 
   $.get(printerUrl(printerIp, "/printer/objects/query?axiscope"))
     .done(function(data) {
+      if (requestGeneration !== (window.axiscopeToolChangeGeneration || 0)) return;
       const axiscope = data.result?.status?.axiscope;
       if (!axiscope || axiscope.yudx_mode !== true) {
         const buttons = $("#tool-list button[id='toolchange']");
