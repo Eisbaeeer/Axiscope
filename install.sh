@@ -48,10 +48,10 @@ done
 # Validate an existing Moonraker update-manager section before making changes.
 # Never silently keep a section that points to another checkout or branch.
 MOONRAKER_CONF="${HOME}/printer_data/config/moonraker.conf"
-if [ -f "${MOONRAKER_CONF}" ] && grep -qE '^\\[update_manager axiscope\\][[:space:]]*$' "${MOONRAKER_CONF}"; then
+if [ -f "${MOONRAKER_CONF}" ] && grep -qE '^\[update_manager axiscope\][[:space:]]*$' "${MOONRAKER_CONF}"; then
     AXISCOPE_UPDATE_SECTION=$(awk '
-        /^\\[update_manager axiscope\\][[:space:]]*$/ { in_section=1; next }
-        /^\\[/ { if (in_section) exit }
+        /^\[update_manager axiscope\][[:space:]]*$/ { in_section=1; next }
+        /^\[/ { if (in_section) exit }
         in_section { print }
     ' "${MOONRAKER_CONF}")
 
