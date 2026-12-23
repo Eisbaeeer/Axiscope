@@ -273,6 +273,11 @@ function getProbeResults() {
 }
 
 function updateProbeResults(tool_number, probeResults) {
+  // Clear the previous display first. A new calibration run resets the
+  // backend results, and missing entries must not leave stale values visible.
+  $(`#T${tool_number}-z-trigger`).find('>:first-child').text('-');
+  $(`#T${tool_number}-z-new`).find('>:first-child').text('-');
+
   const result = probeResults[tool_number];
   if (!result) return;
 
