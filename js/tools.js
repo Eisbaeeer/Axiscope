@@ -570,14 +570,11 @@ function updateOffset(tool, axis) {
     if (hasPosition && hasCapturedPosition && Number.isFinite(old_offset)) {
         const position = Number(positionValue);
         const captured_pos = parseFloat(capturedValue);
-        var new_offset = (captured_pos-old_offset) - position;
-
-        // Preserve Axiscope's existing offset sign convention.
-        if (new_offset < 0) {
-            new_offset = Math.abs(new_offset);
-        } else {
-            new_offset = -new_offset;
-        }
+        // Both positions are Klipper G-code coordinates. Convert the
+        // measured displacement into the new absolute offset by retaining
+        // the current tool offset: new = old + current - reference.
+        // This also works when the captured T0 reference has a non-zero offset.
+        var new_offset = old_offset + position - captured_pos;
 
         var offset_delta;
         if(new_offset == old_offset){
