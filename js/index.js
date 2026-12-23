@@ -836,11 +836,7 @@ $(document).on("click", "button", function(e) {
                 // TOOL_SELECT macro has applied SET_GCODE_OFFSET.
                 axiscopeToolChangeInProgress = false;
                 window.axiscopeToolChangeInProgress = false;
-                if (window.axiscopeYudxMode) {
-                    getTools();
-                } else {
-                    updatePage();
-                }
+                getTools();
             })
             .fail(function(xhr) {
                 axiscopeToolChangeInProgress = false;
@@ -856,7 +852,7 @@ $(document).on("click", "button", function(e) {
                     // Keep the failure visible after the status refresh.
                     getTools(message);
                 } else {
-                    updatePage();
+                    getTools();
                     window.alert(message);
                 }
             });
