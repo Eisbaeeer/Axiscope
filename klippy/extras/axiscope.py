@@ -260,9 +260,22 @@ class Axiscope:
         tool_number = gcmd.get_int('TOOL')
         self._run_tool_select(tool_number)
         selected = self.get_yudx_tool_state()
-        if selected['state'] != 'mounted' or selected['tool_number'] != tool_number:
+        if selected['state'] == 'sensor_error':
             raise self.printer.command_error(
-                'YUDX did not confirm that T%s is mounted after TOOL_SELECT.' % tool_number)
+                'YUDX Hall sensor error after selecting T%s: %s'
+                % (tool_number, selected['reason'] or 'unknown sensor error'))
+        if selected['state'] == 'inconsistent':
+            raise self.printer.command_error(
+                'YUDX Hall sensor state is inconsistent after selecting T%s: %s'
+                % (tool_number, selected['reason'] or 'unknown sensor state'))
+        if selected['state'] == 'empty':
+            raise self.printer.command_error(
+                'YUDX tool T%s was not detected as mounted after TOOL_SELECT.'
+                % tool_number)
+        if selected['tool_number'] != tool_number:
+            raise self.printer.command_error(
+                'YUDX detected T%s after T%s was requested.'
+                % (selected['tool_number'], tool_number))
         gcmd.respond_info('YUDX tool T%s selected and confirmed by Hall sensors.' % tool_number)
 
     def _set_led_pin(self, print_time, value):
