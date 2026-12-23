@@ -521,12 +521,16 @@ function updateTools(tool_numbers, tn, toolChangeAllowed = true){
     $toolButton.prop("disabled", !toolChangeAllowed || isActive);
     if (isActive || !toolChangeAllowed) {
       $toolButton.addClass("disabled");
+    } else {
+      $toolButton.removeClass("disabled");
+    }
+
+    if (isActive) {
       $("#T"+tool_no+"-fetch-x").removeClass("disabled");
       $("#T"+tool_no+"-fetch-y").removeClass("disabled");
       $("input[name=T"+tool_no+"-x-pos]").prop("disabled", false);
       $("input[name=T"+tool_no+"-y-pos]").prop("disabled", false);
     } else {
-      $toolButton.removeClass("disabled");
       $("#T"+tool_no+"-fetch-x").addClass("disabled");
       $("#T"+tool_no+"-fetch-y").addClass("disabled");
       $("input[name=T"+tool_no+"-x-pos]").prop("disabled", true);
