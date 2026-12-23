@@ -200,7 +200,10 @@ function toolChangeURL(tool) {
   if (isNaN(x_pos) || isNaN(y_pos) || isNaN(z_pos)) {
     // Even without positions, we still need the proper macro sequence
     var url = printerUrl(printerIp, "/printer/gcode/script?script=AXISCOPE_BEFORE_PICKUP_GCODE");
-    url = url + "%0AT" + tool;
+    const selectCommand = window.axiscopeYudxMode
+      ? `AXISCOPE_SELECT_TOOL TOOL=${tool}`
+      : `T${tool}`;
+    url = url + "%0A" + selectCommand.replace(/ /g, "%20");
     url = url + "%0AAXISCOPE_AFTER_PICKUP_GCODE";
     return url;
   }
@@ -227,7 +230,10 @@ function toolChangeURL(tool) {
   var url = printerUrl(printerIp, "/printer/gcode/script?script=AXISCOPE_BEFORE_PICKUP_GCODE");
   
   // Perform the tool change
-  url = url + "%0AT" + tool;
+  const selectCommand = window.axiscopeYudxMode
+      ? `AXISCOPE_SELECT_TOOL TOOL=${tool}`
+      : `T${tool}`;
+    url = url + "%0A" + selectCommand.replace(/ /g, "%20");
   
   // Run AXISCOPE_AFTER_PICKUP_GCODE macro
   url = url + "%0AAXISCOPE_AFTER_PICKUP_GCODE";
@@ -390,6 +396,7 @@ function getTools() {
       console.error("Axiscope status unavailable");
       return;
     }
+    window.axiscopeYudxMode = axiscope.yudx_mode === true;
 
     if (axiscope.yudx_mode) {
       const tool_numbers = axiscope.tool_numbers || [];
