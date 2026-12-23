@@ -832,11 +832,11 @@ $(document).on("click", "button", function(e) {
         const url = toolChangeURL(tool);
         $.get(url)
             .done(function() {
-                // Refresh the selected tool's live XY offsets after its YUDX
-                // TOOL_SELECT macro has applied SET_GCODE_OFFSET.
+                // The backend reports success only after the Hall sensors
+                // confirm that the requested YUDX tool is mounted.
                 axiscopeToolChangeInProgress = false;
                 window.axiscopeToolChangeInProgress = false;
-                getTools();
+                getTools("Werkzeug T" + tool + " erfolgreich ausgewählt und durch Hall-Sensoren bestätigt.", "success");
             })
             .fail(function(xhr) {
                 axiscopeToolChangeInProgress = false;
@@ -849,8 +849,8 @@ $(document).on("click", "button", function(e) {
                 const message = "Werkzeugwechsel zu T" + tool + " fehlgeschlagen: " + detail;
                 if (window.axiscopeYudxMode) {
                     // Re-read the Hall sensors before allowing another selection.
-                    // Keep the failure visible after the status refresh.
-                    getTools(message);
+                    // Keep the precise backend failure visible after the refresh.
+                    getTools(message, "danger");
                 } else {
                     getTools();
                     window.alert(message);
