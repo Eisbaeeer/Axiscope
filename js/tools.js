@@ -172,6 +172,7 @@ const nonZeroListItem = ({tool_number, cx_offset, cy_offset, disabled, tc_disabl
                 class="btn btn-link btn-sm p-0" 
                 id="T${tool_number}-copy-all" 
                 title="Copy all offsets"
+                disabled
               >
               Copy
                 <i class="bi bi-clipboard-data fs-5"></i>
@@ -493,6 +494,14 @@ function getTools(statusMessage = null, statusType = 'danger') {
       const tool_numbers = axiscope.tool_numbers || [];
       const active_tool = Number(axiscope.active_tool_number ?? -1);
       const offsets = axiscope.tool_offsets || {};
+
+      // Keep the T0 reference coordinates when rebuilding the list after
+      // a tool change. They are the reference for every subsequent XY
+      // measurement and must survive status refreshes.
+      const capturedPositions = {};
+      ["x", "y", "z"].forEach(axis => {
+        capturedPositions[axis] = $("#captured-" + axis).find("small").text();
+      });
       $("#tool-list").empty();
 
       tool_numbers.forEach(function(tool_number) {
@@ -512,6 +521,12 @@ function getTools(statusMessage = null, statusType = 'danger') {
           $("#tool-list").append(nonZeroListItem({
             tool_number, cx_offset, cy_offset, disabled, tc_disabled
           }));
+        }
+      });
+
+      ["x", "y", "z"].forEach(axis => {
+        if (capturedPositions[axis] !== "") {
+          $("#captured-" + axis).find("small").text(capturedPositions[axis]);
         }
       });
 
