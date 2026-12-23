@@ -355,6 +355,83 @@ function updateAllProbeResults() {
   });
 }
 
+// Keep YUDX Hall-sensor state fresh without rebuilding the tool list.
+// Rebuilding would discard calibration values currently entered by the user.
+let yudxStatusInterval = null;
+let yudxStatusRequestPending = false;
+
+function showYudxSensorWarning(message) {
+  let $warning = $("#yudx-sensor-warning");
+  if (!$warning.length) {
+    $warning = $('<li>', {
+      id: 'yudx-sensor-warning',
+      class: 'list-group-item list-group-item-warning',
+      role: 'status',
+      'aria-live': 'polite'
+    }).prependTo("#tool-list");
+  }
+  $warning.text(message).show();
+}
+
+function updateYudxToolStatus() {
+  if (!window.axiscopeYudxMode || yudxStatusRequestPending) return;
+  yudxStatusRequestPending = true;
+
+  $.get(printerUrl(printerIp, "/printer/objects/query?axiscope"))
+    .done(function(data) {
+      const axiscope = data.result?.status?.axiscope;
+      if (!axiscope || axiscope.yudx_mode !== true) {
+        const buttons = $("#tool-list button[id='toolchange']");
+        buttons.prop("disabled", true).addClass("disabled");
+        showYudxSensorWarning(
+          "YUDX status unavailable. Tool changes are disabled until sensor status is restored."
+        );
+        return;
+      }
+
+      const toolNumbers = axiscope.tool_numbers || [];
+      const activeTool = Number(axiscope.active_tool_number ?? -1);
+      const state = axiscope.yudx_tool_state;
+      const validState = state === 'empty' || state === 'mounted';
+      const validMountedTool = state !== 'mounted' ||
+        toolNumbers.some(number => Number(number) === activeTool);
+
+      updateTools(toolNumbers, activeTool, validState && validMountedTool);
+
+      if (!validState || !validMountedTool) {
+        const reason = axiscope.yudx_tool_state_reason
+          ? " " + axiscope.yudx_tool_state_reason
+          : "";
+        showYudxSensorWarning(
+          "YUDX sensor state is " + String(state || "unknown") + "." + reason +
+          " Tool changes are disabled. Check the carriage and dock Hall sensors."
+        );
+      } else {
+        $("#yudx-sensor-warning").hide();
+      }
+    })
+    .fail(function() {
+      // Fail closed: never leave stale tool-change buttons enabled when
+      // the latest sensor state could not be retrieved.
+      $("#tool-list button[id='toolchange']")
+        .prop("disabled", true)
+        .addClass("disabled");
+      showYudxSensorWarning(
+        "YUDX sensor status could not be read. Tool changes are disabled."
+      );
+    })
+    .always(function() {
+      yudxStatusRequestPending = false;
+    });
+}
+
+function startYudxToolStatusUpdates() {
+  updateYudxToolStatus();
+  if (yudxStatusInterval === null) {
+    yudxStatusInterval = setInterval(updateYudxToolStatus, 2000);
+  }
+}
+
 function calibrateButton(isEnabled = false) {
   const buttonClass = isEnabled ? 'btn-primary' : 'btn-secondary';
   const disabledAttr = isEnabled ? '' : 'disabled';
@@ -468,15 +545,17 @@ function getTools(statusMessage = null) {
 
       updateTools(tool_numbers, active_tool);
 
-      // Do not offer manual tool-change buttons when Hall sensors report
-      // an invalid or unavailable physical state.
+      // Display the initial sensor state; periodic polling below keeps it current.
       const validYudxState = ['empty', 'mounted'].includes(axiscope.yudx_tool_state);
-      if (!validYudxState) {
-        $("#tool-list").prepend(
-          '<li id="yudx-sensor-warning" class="list-group-item list-group-item-warning">' +
-          'YUDX sensor state is ' + String(axiscope.yudx_tool_state || 'unknown') +
-          '. Tool changes are disabled. Check the carriage and dock Hall sensors.' +
-          '</li>'
+      const validMountedTool = axiscope.yudx_tool_state !== 'mounted' ||
+        tool_numbers.some(number => Number(number) === active_tool);
+      if (!validYudxState || !validMountedTool) {
+        const reason = axiscope.yudx_tool_state_reason
+          ? " " + axiscope.yudx_tool_state_reason
+          : "";
+        showYudxSensorWarning(
+          "YUDX sensor state is " + String(axiscope.yudx_tool_state || "unknown") + "." +
+          reason + " Tool changes are disabled. Check the carriage and dock Hall sensors."
         );
         $("#tool-list button[id='toolchange']").prop("disabled", true).addClass("disabled");
       }
@@ -489,6 +568,7 @@ function getTools(statusMessage = null) {
       }
 
       startProbeResultsUpdates();
+      startYudxToolStatusUpdates();
       return;
     }
 
