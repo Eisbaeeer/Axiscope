@@ -467,30 +467,28 @@ function getTools() {
 
 
 function updateTools(tool_numbers, tn){
+  const activeTool = Number(tn);
   const $captureBtn = $("#capture-pos");
-  if(tn !== 0) {
-    $captureBtn.addClass("disabled").prop("disabled", true);
-  } else {
-    $captureBtn.removeClass("disabled").prop("disabled", false);
-  }
+  $captureBtn.toggleClass("disabled", activeTool !== 0)
+    .prop("disabled", activeTool !== 0);
 
-  $.each(tool_numbers, function(tool_no) {
+  tool_numbers.forEach(function(tool_no) {
     updateOffset(tool_no, "x");
     updateOffset(tool_no, "y");
-    if (tn == tool_no) {
-      if (!$("button[name=T"+tool_no+"]").hasClass("disabled")) {
-        $("button[name=T"+tool_no+"]").addClass("disabled");
-        $("#T"+tool_no+"-fetch-x").removeClass("disabled");
-        $("#T"+tool_no+"-fetch-y").removeClass("disabled");
-        $("input[name=T"+tool_no+"-x-pos]").removeAttr("disabled");
-        $("input[name=T"+tool_no+"-y-pos]").removeAttr("disabled");
-      }
-    } else if ($("button[name=T"+tool_no+"]").hasClass("disabled")) {
-      $("button[name=T"+tool_no+"]").removeClass("disabled");
+    const isActive = activeTool === Number(tool_no);
+    const $toolButton = $("button[name=T"+tool_no+"]");
+    if (isActive) {
+      $toolButton.addClass("disabled");
+      $("#T"+tool_no+"-fetch-x").removeClass("disabled");
+      $("#T"+tool_no+"-fetch-y").removeClass("disabled");
+      $("input[name=T"+tool_no+"-x-pos]").prop("disabled", false);
+      $("input[name=T"+tool_no+"-y-pos]").prop("disabled", false);
+    } else {
+      $toolButton.removeClass("disabled");
       $("#T"+tool_no+"-fetch-x").addClass("disabled");
       $("#T"+tool_no+"-fetch-y").addClass("disabled");
-      $("input[name=T"+tool_no+"-x-pos]").attr("disabled", "disabled");
-      $("input[name=T"+tool_no+"-y-pos]").attr("disabled", "disabled");
+      $("input[name=T"+tool_no+"-x-pos]").prop("disabled", true);
+      $("input[name=T"+tool_no+"-y-pos]").prop("disabled", true);
     }
   });
 }
