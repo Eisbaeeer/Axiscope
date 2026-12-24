@@ -149,7 +149,7 @@ const nonZeroListItem = ({tool_number, cx_offset, cy_offset, disabled, tc_disabl
                 <span class="fs-5 lh-sm text-secondary" id="T${tool_number}-z-trigger"><small>-</small></span>
               </div>
               <div class="row">
-                <span class="fs-6 lh-sm text-secondary"><small>Z-Offset</small></span>
+                <span class="fs-6 lh-sm text-secondary"><small>Z-Delta (Messwert)</small></span>
               </div>
             </div>
           </div>
@@ -172,6 +172,7 @@ const nonZeroListItem = ({tool_number, cx_offset, cy_offset, disabled, tc_disabl
                 class="btn btn-link btn-sm p-0" 
                 id="T${tool_number}-copy-all" 
                 title="Copy all offsets"
+                disabled
               >
               Copy
                 <i class="bi bi-clipboard-data fs-5"></i>
@@ -200,21 +201,25 @@ function toolChangeURL(tool) {
   if (isNaN(x_pos) || isNaN(y_pos) || isNaN(z_pos)) {
     // Even without positions, we still need the proper macro sequence
     var url = printerUrl(printerIp, "/printer/gcode/script?script=AXISCOPE_BEFORE_PICKUP_GCODE");
-    url = url + "%0AT" + tool;
+    const selectCommand = window.axiscopeYudxMode
+      ? `AXISCOPE_SELECT_TOOL TOOL=${tool}`
+      : `T${tool}`;
+    url = url + "%0A" + selectCommand.replace(/ /g, "%20");
     url = url + "%0AAXISCOPE_AFTER_PICKUP_GCODE";
     return url;
   }
 
-  // For T0, always use captured position without offsets
-  if (tool !== "0") {
-    // Get the position values directly from the inputs
-    var tool_x = parseFloat($("input[name=T"+tool+"-x-pos]").val()) || 0.0;
-    var tool_y = parseFloat($("input[name=T"+tool+"-y-pos]").val()) || 0.0;
+  // For T0, always use the captured reference position.
+  // For Tn, apply each entered axis position independently. Zero is a
+  // valid coordinate, so only an empty/invalid field means "keep captured".
+  if (String(tool) !== "0") {
+    const toolXValue = $("input[name=T"+tool+"-x-pos]").val();
+    const toolYValue = $("input[name=T"+tool+"-y-pos]").val();
+    const toolX = toolXValue === "" || toolXValue == null ? NaN : Number(toolXValue);
+    const toolY = toolYValue === "" || toolYValue == null ? NaN : Number(toolYValue);
 
-    if (tool_x !== 0.0 && tool_y !== 0.0) {
-      x_pos = tool_x;
-      y_pos = tool_y;
-    }
+    if (Number.isFinite(toolX)) x_pos = toolX;
+    if (Number.isFinite(toolY)) y_pos = toolY;
   }
   
   // Format positions to 3 decimal places
@@ -226,7 +231,10 @@ function toolChangeURL(tool) {
   var url = printerUrl(printerIp, "/printer/gcode/script?script=AXISCOPE_BEFORE_PICKUP_GCODE");
   
   // Perform the tool change
-  url = url + "%0AT" + tool;
+  const selectCommand = window.axiscopeYudxMode
+      ? `AXISCOPE_SELECT_TOOL TOOL=${tool}`
+      : `T${tool}`;
+    url = url + "%0A" + selectCommand.replace(/ /g, "%20");
   
   // Run AXISCOPE_AFTER_PICKUP_GCODE macro
   url = url + "%0AAXISCOPE_AFTER_PICKUP_GCODE";
@@ -242,14 +250,45 @@ function toolChangeURL(tool) {
 }
 
 
+function updateCalibrationStatus(axiscope) {
+  const $status = $('#axiscope-calibration-status');
+  if (!$status.length || !axiscope) return;
+
+  const state = axiscope.calibration_state || 'idle';
+  const labels = {
+    idle: 'Bereit',
+    running: 'Kalibrierung läuft …',
+    completed: 'Kalibrierung abgeschlossen',
+    failed: 'Kalibrierung fehlgeschlagen'
+  };
+  const label = labels[state] || 'Status unbekannt';
+  const error = state === 'failed' && axiscope.calibration_error
+    ? ': ' + axiscope.calibration_error
+    : '';
+
+  $status
+    .text(label + error)
+    .removeClass('text-success text-danger text-warning text-muted')
+    .addClass(state === 'completed' ? 'text-success'
+      : state === 'failed' ? 'text-danger'
+      : state === 'running' ? 'text-warning'
+      : 'text-muted');
+}
+
 function getProbeResults() {
   var url = printerUrl(printerIp, "/printer/objects/query?axiscope");
   return $.get(url).then(function(data) {
-    const hasProbeResults = data.result?.status?.axiscope?.probe_results != null;
-    // Update calibration button state
+    const axiscope = data.result?.status?.axiscope;
+    updateCalibrationStatus(axiscope);
+    const hasProbeResults = axiscope?.probe_results != null;
+    const calibrationAllowed = axiscope?.yudx_mode
+      ? axiscope.yudx_z_calibration_enabled === true
+      : hasProbeResults;
+    // YUDX calibration must be controlled by its explicit safety opt-in.
+    // Viesturz keeps the original requirement for existing probe results.
     const $calibrateBtn = $('#calibrate-all-btn');
     if ($calibrateBtn.length) {
-      if (hasProbeResults) {
+      if (calibrationAllowed) {
         $calibrateBtn.removeClass('btn-secondary').addClass('btn-primary').prop('disabled', false);
       } else {
         $calibrateBtn.removeClass('btn-primary').addClass('btn-secondary').prop('disabled', true);
@@ -267,25 +306,40 @@ function getProbeResults() {
 }
 
 function updateProbeResults(tool_number, probeResults) {
-  if (probeResults[tool_number]) {
+  // Clear the previous display first. A new calibration run resets the
+  // backend results, and missing entries must not leave stale values visible.
+  $(`#T${tool_number}-z-trigger`).find('>:first-child').text('-');
+  $(`#T${tool_number}-z-new`).find('>:first-child').text('-');
+
   const result = probeResults[tool_number];
-    // Update Z-Trigger for all tools
-    $(`#T${tool_number}-z-trigger`).find('>:first-child').text(result.z_trigger.toFixed(3));
-    
-    // Update Z-Offset only for non-zero tools
-    if (tool_number !== '0' && tool_number !== 0) {
-      $(`#T${tool_number}-z-new`).find('>:first-child').text(result.z_offset.toFixed(3));
-    }
+  if (!result) return;
+
+  // Update Z-Trigger when a numeric measurement is available.
+  if (Number.isFinite(Number(result.z_trigger))) {
+    $(`#T${tool_number}-z-trigger`).find('>:first-child').text(Number(result.z_trigger).toFixed(3));
+  }
+
+  // A non-reference tool has no Z delta until T0 has been measured.
+  if (tool_number !== '0' && tool_number !== 0
+      && result.z_offset !== null && result.z_offset !== undefined
+      && Number.isFinite(Number(result.z_offset))) {
+    $(`#T${tool_number}-z-new`).find('>:first-child').text(Number(result.z_offset).toFixed(3));
   }
 }
 
+// Keep a single polling timer even when getTools() refreshes the UI
+// after each YUDX tool selection.
+let probeResultsInterval = null;
+
 // Start periodic probe results updates
 function startProbeResultsUpdates() {
-  // Update immediately
+  // Update immediately whenever the tool list is refreshed.
   updateAllProbeResults();
-  
-  // Then update every 2 seconds
-  setInterval(updateAllProbeResults, 2000);
+
+  // Do not create another timer on every tool change / UI refresh.
+  if (probeResultsInterval === null) {
+    probeResultsInterval = setInterval(updateAllProbeResults, 2000);
+  }
 }
 
 // Function to update all probe results
@@ -300,6 +354,95 @@ function updateAllProbeResults() {
       }
     });
   });
+}
+
+// Keep YUDX Hall-sensor state fresh without rebuilding the tool list.
+// Rebuilding would discard calibration values currently entered by the user.
+let yudxStatusInterval = null;
+let yudxStatusRequestPending = false;
+
+function showYudxSensorWarning(message) {
+  let $warning = $("#yudx-sensor-warning");
+  if (!$warning.length) {
+    $warning = $('<li>', {
+      id: 'yudx-sensor-warning',
+      class: 'list-group-item list-group-item-warning',
+      role: 'status',
+      'aria-live': 'polite'
+    }).prependTo("#tool-list");
+  }
+  $warning.text(message).show();
+}
+
+function isValidYudxActiveToolState(state, activeTool, toolNumbers) {
+  if (state === 'empty') return activeTool === -1;
+  if (state === 'mounted') {
+    return toolNumbers.some(number => Number(number) === activeTool);
+  }
+  return false;
+}
+
+function updateYudxToolStatus() {
+  if (!window.axiscopeYudxMode || !printerIp || yudxStatusRequestPending) return;
+  yudxStatusRequestPending = true;
+  // Ignore responses that started before or during a tool change. They may
+  // describe the previous mounted tool even if they arrive after selection.
+  const requestGeneration = window.axiscopeToolChangeGeneration || 0;
+
+  $.get(printerUrl(printerIp, "/printer/objects/query?axiscope"))
+    .done(function(data) {
+      if (requestGeneration !== (window.axiscopeToolChangeGeneration || 0)) return;
+      const axiscope = data.result?.status?.axiscope;
+      if (!axiscope || axiscope.yudx_mode !== true) {
+        const buttons = $("#tool-list button[id='toolchange']");
+        buttons.prop("disabled", true).addClass("disabled");
+        showYudxSensorWarning(
+          "YUDX status unavailable. Tool changes are disabled until sensor status is restored."
+        );
+        return;
+      }
+
+      const toolNumbers = axiscope.tool_numbers || [];
+      const activeTool = Number(axiscope.active_tool_number ?? -1);
+      const state = axiscope.yudx_tool_state;
+      const validYudxState = isValidYudxActiveToolState(
+        state, activeTool, toolNumbers
+      );
+
+      updateTools(toolNumbers, activeTool, validYudxState);
+
+      if (!validYudxState) {
+        const reason = axiscope.yudx_tool_state_reason
+          ? " " + axiscope.yudx_tool_state_reason
+          : "";
+        showYudxSensorWarning(
+          "YUDX sensor state is " + String(state || "unknown") + "." + reason +
+          " Tool changes are disabled. Check the carriage and dock Hall sensors."
+        );
+      } else {
+        $("#yudx-sensor-warning").hide();
+      }
+    })
+    .fail(function() {
+      // Fail closed: never leave stale tool-change buttons enabled when
+      // the latest sensor state could not be retrieved.
+      $("#tool-list button[id='toolchange']")
+        .prop("disabled", true)
+        .addClass("disabled");
+      showYudxSensorWarning(
+        "YUDX sensor status could not be read. Tool changes are disabled."
+      );
+    })
+    .always(function() {
+      yudxStatusRequestPending = false;
+    });
+}
+
+function startYudxToolStatusUpdates() {
+  updateYudxToolStatus();
+  if (yudxStatusInterval === null) {
+    yudxStatusInterval = setInterval(updateYudxToolStatus, 2000);
+  }
 }
 
 function calibrateButton(isEnabled = false) {
@@ -320,6 +463,8 @@ function calibrateButton(isEnabled = false) {
         >
           CALIBRATE ALL Z-OFFSETS
         </button>
+        <div id="axiscope-calibration-status" class="small text-muted text-center mt-2"
+             role="status" aria-live="polite">Bereit</div>
       </div>
     </div>
   </div>
@@ -338,185 +483,287 @@ function calibrateAllTools() {
     });
 }
 
-function getTools() {
-  var url = printerUrl(printerIp, "/printer/objects/query?toolchanger")
-  var tool_names;
-  var tool_numbers;
-  var active_tool;
+function getTools(statusMessage = null, statusType = 'danger') {
+  // Axiscope exposes a common tool list for both Viesturz and YUDX.
+  // YUDX must not query the Viesturz [toolchanger] object.
+  $.get(printerUrl(printerIp, "/printer/objects/query?axiscope"), function(axiscopeData) {
+    const axiscope = axiscopeData.result?.status?.axiscope;
+    if (!axiscope) {
+      console.error("Axiscope status unavailable");
+      return;
+    }
+    window.axiscopeYudxMode = axiscope.yudx_mode === true;
 
-  $.get(url, function(data){
-    tool_names   = data['result']['status']['toolchanger']['tool_names'];
-    tool_numbers = data['result']['status']['toolchanger']['tool_numbers'];
-    active_tool  = data['result']['status']['toolchanger']['tool_number'];
+    if (axiscope.yudx_mode) {
+      const tool_numbers = axiscope.tool_numbers || [];
+      const active_tool = Number(axiscope.active_tool_number ?? -1);
+      const offsets = axiscope.tool_offsets || {};
 
-    url = printerUrl(printerIp, "/printer/objects/query?")
-
-    $.each(tool_numbers, function(i) {
-      url = url + tool_names[i] + "&";
-    });
-
-    url = url.substring(0, url.length-1);
-
-    $.get(url, function(data){
-      $("#tool-list").html('');
-      $.each(tool_numbers, function(i) {
-        var tool_number = data['result']['status'][tool_names[i]]['tool_number'];
-        var cx_offset   = data['result']['status'][tool_names[i]]['gcode_x_offset'].toFixed(3);
-        var cy_offset   = data['result']['status'][tool_names[i]]['gcode_y_offset'].toFixed(3);
-        var disabled    = "";
-        var tc_disabled = "disabled";
-
-        if (tool_number != active_tool) {
-          disabled    = "disabled";
-          tc_disabled = "";
-        }
-        
-        if (tool_number === 0) {
-          $("#tool-list").append(zeroListItem({tool_number: tool_number, disabled: disabled, tc_disabled: tc_disabled}));
-        } else {
-          $("#tool-list").append(nonZeroListItem({tool_number: tool_number, cx_offset: cx_offset, cy_offset: cy_offset, disabled: disabled, tc_disabled: tc_disabled}));
-        }
+      // Preserve the T0 reference and each tool's in-progress XY calibration
+      // draft when rebuilding the list after a tool change or status refresh.
+      const capturedPositions = {};
+      ["x", "y", "z"].forEach(axis => {
+        capturedPositions[axis] = $("#captured-" + axis).find("small").text();
       });
-
-      // Add calibration button after all tools
-      getProbeResults().then(results => {
-        const hasProbeResults = Object.keys(results).length > 0;
-        $("#tool-list").append(calibrateButton(hasProbeResults));
-      });
-      
-      // Check if axiscope is available
-      $.get(printerUrl(printerIp, "/printer/objects/query?axiscope")).then(function(data) {
-        const hasProbeResults = data.result?.status?.axiscope?.probe_results != null;
-        if (hasProbeResults) {
-          $('.z-fields').removeClass('d-none');
-        }
-      }).catch(function(error) {
-        console.error('Error checking axiscope availability:', error);
-      });
-
-      // Set up copy handlers for all tools
+      const calibrationDrafts = {};
       tool_numbers.forEach(tool => {
-        $(`#T${tool}-copy-all`).off('click').on('click', function() {
-          const $this = $(this);
-          const originalText = $this.text();
-          
-          // Get X/Y offsets
-          const xOffset = $(`#T${tool}-x-new`).find('>:first-child').text();
-          const yOffset = $(`#T${tool}-y-new`).find('>:first-child').text();
-          let gcodeCommands = [
-            `gcode_x_offset: ${xOffset}`,
-            `gcode_y_offset: ${yOffset}`
-          ];
-          
-          // Check if axiscope is available before including Z offset
-          $.get(printerUrl(printerIp, "/printer/objects/query?axiscope")).then(data => {
-            const hasProbeResults = data.result?.status?.axiscope?.probe_results != null;
-            if (hasProbeResults) {
-              const zValue = $(`#T${tool}-z-new`).find('>:first-child').text();
-              gcodeCommands.push(`gcode_z_offset: ${zValue}`);
-            }
-            
-            // Create temporary textarea
-            const textarea = document.createElement('textarea');
-            textarea.value = gcodeCommands.join('\n');
-            textarea.style.position = 'fixed';
-            textarea.style.opacity = '0';
-            document.body.appendChild(textarea);
-            
-            try {
-              textarea.select();
-              document.execCommand('copy');
-              const $icon = $this.find('i');
-              $icon.removeClass('bi-clipboard-data').addClass('bi-clipboard-check-fill text-success');
-              setTimeout(() => {
-                $icon.removeClass('bi-clipboard-check-fill text-success').addClass('bi-clipboard-data');
-              }, 1000);
-            } catch (err) {
-              console.error('Failed to copy:', err);
-            } finally {
-              document.body.removeChild(textarea);
-            }
-          }).catch(error => {
-            console.error('Error checking axiscope availability:', error);
-          });
+        calibrationDrafts[tool] = {};
+        ["x", "y"].forEach(axis => {
+          const $input = $(`input[name=T${tool}-${axis}-pos]`);
+          const $result = $(`#T${tool}-${axis}-new`);
+          calibrationDrafts[tool][axis] = {
+            position: $input.length ? $input.val() : "",
+            result: $result.length ? $result.find(">:first-child").text() : "—",
+            valid: $result.attr("data-valid") === "true",
+            delta: $result.attr("delta") || 0
+          };
         });
       });
-    });
+      $("#tool-list").empty();
 
-    updateTools(tool_numbers, active_tool);
-    
-    // Start periodic updates after initial tool load
-    startProbeResultsUpdates();
-  });
+      tool_numbers.forEach(function(tool_number) {
+        const offset = offsets[String(tool_number)] || {};
+        const formatOffset = value => Number.isFinite(Number(value)) && value !== null
+          ? Number(value).toFixed(3) : '—';
+        const cx_offset = formatOffset(offset.gcode_x_offset);
+        const cy_offset = formatOffset(offset.gcode_y_offset);
+        const disabled = Number(tool_number) === active_tool ? "" : "disabled";
+        const tc_disabled = Number(tool_number) === active_tool ? "disabled" : "";
+
+        if (Number(tool_number) === 0) {
+          $("#tool-list").append(zeroListItem({
+            tool_number, disabled, tc_disabled
+          }));
+        } else {
+          $("#tool-list").append(nonZeroListItem({
+            tool_number, cx_offset, cy_offset, disabled, tc_disabled
+          }));
+        }
+      });
+
+      ["x", "y", "z"].forEach(axis => {
+        if (capturedPositions[axis] !== "") {
+          $("#captured-" + axis).find("small").text(capturedPositions[axis]);
+        }
+      });
+
+      // Restore measured coordinates and their calculated results for tools
+      // that are not currently mounted. The active tool is recalculated below
+      // against its freshly queried Klipper offset baseline.
+      tool_numbers.forEach(tool => {
+        ["x", "y"].forEach(axis => {
+          const draft = calibrationDrafts[tool]?.[axis];
+          if (!draft) return;
+          const $input = $(`input[name=T${tool}-${axis}-pos]`);
+          const $result = $(`#T${tool}-${axis}-new`);
+          if ($input.length) $input.val(draft.position);
+          if ($result.length) {
+            $result.find(">:first-child").text(draft.result);
+            $result.attr("data-valid", draft.valid ? "true" : "false");
+            $result.attr("delta", draft.delta);
+          }
+        });
+        const xValid = calibrationDrafts[tool]?.x?.valid === true;
+        const yValid = calibrationDrafts[tool]?.y?.valid === true;
+        $(`#T${tool}-copy-all`).prop("disabled", !(xValid && yValid));
+      });
+
+      getProbeResults().then(() => {
+        $("#tool-list").append(calibrateButton(
+          axiscope.yudx_z_calibration_enabled === true
+        ));
+      });
+
+      if (axiscope.probe_results != null) {
+        $(".z-fields").removeClass("d-none");
+      }
+
+      tool_numbers.forEach(tool => {
+        $(`#T${tool}-copy-all`).off("click").on("click", function() {
+          const $this = $(this);
+          const $xResult = $(`#T${tool}-x-new`);
+          const $yResult = $(`#T${tool}-y-new`);
+          const xOffset = $xResult.find(">:first-child").text();
+          const yOffset = $yResult.find(">:first-child").text();
+          const zValue = $(`#T${tool}-z-new`).find(">:first-child").text();
+
+          // Revalidate at click time as a final guard against stale or
+          // programmatically triggered copy actions.
+          if ($xResult.attr("data-valid") !== "true"
+              || $yResult.attr("data-valid") !== "true"
+              || !Number.isFinite(Number(xOffset))
+              || !Number.isFinite(Number(yOffset))) {
+            console.warn(`Cannot copy T${tool} offsets: valid X and Y measurements are required.`);
+            $this.prop("disabled", true);
+            return;
+          }
+
+          const commands = [
+            `# YUDX T${tool} - XY offsets measured by Axiscope`,
+            `# Add this command to the T${tool} branch of _TOOL_SET_OFFSET.`,
+            `SET_GCODE_OFFSET X=${xOffset} Y=${yOffset} MOVE=0`,
+            `# Z-Delta measured against T0: ${zValue}`,
+            `# Z is diagnostic only; do not copy it into the common Z offset.`
+          ];
+          if (navigator.clipboard?.writeText) {
+            navigator.clipboard.writeText(commands.join("\n")).then(() => {
+              const icon = $this.find("i");
+              icon.removeClass("bi-clipboard-data").addClass("bi-clipboard-check-fill text-success");
+              setTimeout(() => icon.removeClass("bi-clipboard-check-fill text-success")
+                .addClass("bi-clipboard-data"), 1000);
+            }).catch(error => console.error("Failed to copy offsets:", error));
+          } else {
+            console.error("Clipboard API is not available in this browser context.");
+          }
+        });
+      });
+
+      updateTools(tool_numbers, active_tool);
+
+      // Display the initial sensor state; periodic polling below keeps it current.
+      const validYudxState = isValidYudxActiveToolState(
+        axiscope.yudx_tool_state, active_tool, tool_numbers
+      );
+      if (!validYudxState) {
+        const reason = axiscope.yudx_tool_state_reason
+          ? " " + axiscope.yudx_tool_state_reason
+          : "";
+        showYudxSensorWarning(
+          "YUDX sensor state is " + String(axiscope.yudx_tool_state || "unknown") + "." +
+          reason + " Tool changes are disabled. Check the carriage and dock Hall sensors."
+        );
+        $("#tool-list button[id='toolchange']").prop("disabled", true).addClass("disabled");
+      }
+
+      if (statusMessage) {
+        const isSuccess = statusType === 'success';
+        $('<li>', {
+          class: 'list-group-item ' +
+            (isSuccess ? 'list-group-item-success' : 'list-group-item-danger'),
+          role: isSuccess ? 'status' : 'alert',
+          'aria-live': isSuccess ? 'polite' : 'assertive'
+        }).text(statusMessage).prependTo("#tool-list");
+      }
+
+      startProbeResultsUpdates();
+      startYudxToolStatusUpdates();
+      return;
+    }
+
+    // Original Viesturz toolchanger path, kept unchanged.
+    $.get(printerUrl(printerIp, "/printer/objects/query?toolchanger"), function(data) {
+      const tool_names = data.result.status.toolchanger.tool_names;
+      const tool_numbers = data.result.status.toolchanger.tool_numbers;
+      const active_tool = data.result.status.toolchanger.tool_number;
+      let queryUrl = printerUrl(printerIp, "/printer/objects/query?");
+      tool_names.forEach(name => { queryUrl += name + "&"; });
+      queryUrl = queryUrl.slice(0, -1);
+
+      $.get(queryUrl, function(toolData) {
+        $("#tool-list").empty();
+        tool_numbers.forEach(function(tool_number, index) {
+          const status = toolData.result.status[tool_names[index]];
+          const cx_offset = status.gcode_x_offset.toFixed(3);
+          const cy_offset = status.gcode_y_offset.toFixed(3);
+          const disabled = tool_number === active_tool ? "" : "disabled";
+          const tc_disabled = tool_number === active_tool ? "disabled" : "";
+          if (tool_number === 0) {
+            $("#tool-list").append(zeroListItem({tool_number, disabled, tc_disabled}));
+          } else {
+            $("#tool-list").append(nonZeroListItem({tool_number, cx_offset, cy_offset, disabled, tc_disabled}));
+          }
+        });
+        getProbeResults().then(results => {
+          $("#tool-list").append(calibrateButton(Object.keys(results).length > 0));
+        });
+        updateTools(tool_numbers, active_tool);
+        startProbeResultsUpdates();
+      });
+    });
+  }).fail(error => console.error("Failed to query Axiscope status:", error));
 }
 
 
-function updateTools(tool_numbers, tn){
+function updateTools(tool_numbers, tn, toolChangeAllowed = true){
+  const activeTool = Number(tn);
+  $("#yudx-sensor-warning").toggle(!toolChangeAllowed);
   const $captureBtn = $("#capture-pos");
-  if(tn !== 0) {
-    $captureBtn.addClass("disabled").prop("disabled", true);
-  } else {
-    $captureBtn.removeClass("disabled").prop("disabled", false);
-  }
+  $captureBtn.toggleClass("disabled", activeTool !== 0)
+    .prop("disabled", activeTool !== 0);
 
-  $.each(tool_numbers, function(tool_no) {
-    updateOffset(tool_no, "x");
-    updateOffset(tool_no, "y");
-    if (tn == tool_no) {
-      if (!$("button[name=T"+tool_no+"]").hasClass("disabled")) {
-        $("button[name=T"+tool_no+"]").addClass("disabled");
-        $("#T"+tool_no+"-fetch-x").removeClass("disabled");
-        $("#T"+tool_no+"-fetch-y").removeClass("disabled");
-        $("input[name=T"+tool_no+"-x-pos]").removeAttr("disabled");
-        $("input[name=T"+tool_no+"-y-pos]").removeAttr("disabled");
-      }
-    } else if ($("button[name=T"+tool_no+"]").hasClass("disabled")) {
-      $("button[name=T"+tool_no+"]").removeClass("disabled");
+  tool_numbers.forEach(function(tool_no) {
+    const isActive = activeTool === Number(tool_no);
+    // Only the mounted tool has a reliable live offset baseline in YUDX mode.
+    // Keep inactive tools' saved calculations instead of invalidating them.
+    if (isActive) {
+      updateOffset(tool_no, "x");
+      updateOffset(tool_no, "y");
+    }
+    const $toolButton = $("button[name=T"+tool_no+"]");
+    // Reflect the current YUDX Hall-sensor state on every status refresh.
+    // The backend macro still performs its own interlock; this is UI protection.
+    $toolButton.prop("disabled", !toolChangeAllowed || isActive || window.axiscopeToolChangeInProgress === true);
+    if (isActive || !toolChangeAllowed || window.axiscopeToolChangeInProgress === true) {
+      $toolButton.addClass("disabled");
+    } else {
+      $toolButton.removeClass("disabled");
+    }
+
+    if (isActive) {
+      $("#T"+tool_no+"-fetch-x").removeClass("disabled");
+      $("#T"+tool_no+"-fetch-y").removeClass("disabled");
+      $("input[name=T"+tool_no+"-x-pos]").prop("disabled", false);
+      $("input[name=T"+tool_no+"-y-pos]").prop("disabled", false);
+    } else {
       $("#T"+tool_no+"-fetch-x").addClass("disabled");
       $("#T"+tool_no+"-fetch-y").addClass("disabled");
-      $("input[name=T"+tool_no+"-x-pos]").attr("disabled", "disabled");
-      $("input[name=T"+tool_no+"-y-pos]").attr("disabled", "disabled");
+      $("input[name=T"+tool_no+"-x-pos]").prop("disabled", true);
+      $("input[name=T"+tool_no+"-y-pos]").prop("disabled", true);
     }
   });
 }
 
 
 function updateOffset(tool, axis) {
-    var position = parseFloat($("input[name=T"+tool+"-"+axis+"-pos]").val()) || 0.0;
-    var captured_pos = $("#captured-"+axis).text();
+    const positionValue = $("input[name=T"+tool+"-"+axis+"-pos]").val();
+    const capturedValue = $("#captured-"+axis).text();
+    const $newOffset = $(`#T${tool}-${axis}-new`);
 
-    // Only calculate new offset if this axis position is set and we have a captured position
-    if (position !== 0.0 && captured_pos !== "") {
-        captured_pos = parseFloat(captured_pos);
-        var old_offset = parseFloat($("#T"+tool+"-"+axis+"-offset").text());
+    // An explicitly entered 0 is a valid coordinate, not an empty field.
+    const hasPosition = positionValue !== "" && positionValue != null
+        && Number.isFinite(Number(positionValue));
+    const hasCapturedPosition = capturedValue !== ""
+        && Number.isFinite(parseFloat(capturedValue));
+    const old_offset = parseFloat($("#T"+tool+"-"+axis+"-offset").text());
 
-        var new_offset = (captured_pos-old_offset) - position;
-        
-        // Modify new_offset for display
-        if (new_offset < 0) {
-            new_offset = Math.abs(new_offset);
-        } else {
-            new_offset = -new_offset;
-        }
+    if (hasPosition && hasCapturedPosition && Number.isFinite(old_offset)) {
+        const position = Number(positionValue);
+        const captured_pos = parseFloat(capturedValue);
+        // Both positions are Klipper G-code coordinates. Convert the
+        // measured displacement into the new absolute offset by retaining
+        // the current tool offset: new = old + current - reference.
+        // This also works when the captured T0 reference has a non-zero offset.
+        var new_offset = old_offset + position - captured_pos;
 
         var offset_delta;
         if(new_offset == old_offset){
             offset_delta = 0;
         }else{
-            // For delta: if new is more negative than old, it's negative delta
-            offset_delta = Math.abs(new_offset) > Math.abs(old_offset) ? 
-                -(Math.abs(new_offset) - Math.abs(old_offset)) : 
+            offset_delta = Math.abs(new_offset) > Math.abs(old_offset) ?
+                -(Math.abs(new_offset) - Math.abs(old_offset)) :
                 Math.abs(old_offset) - Math.abs(new_offset);
         }
 
-        const newOffsetText = new_offset.toFixed(3);
-        
-        // Update display
-        $(`#T${tool}-${axis}-new`).attr('delta', offset_delta);
-        $(`#T${tool}-${axis}-new`).find('>:first-child').text(newOffsetText);
+        $newOffset.attr('delta', offset_delta).attr('data-valid', 'true');
+        $newOffset.find('>:first-child').text(new_offset.toFixed(3));
     } else {
-        // Reset to 0.0 if position is not set or no captured position
-        $(`#T${tool}-${axis}-new`).attr('delta', 0);
-        $(`#T${tool}-${axis}-new`).find('>:first-child').text('0.0');
+        // Do not let the default display value 0.0 be mistaken for a
+        // measured offset, especially when a YUDX tool's live baseline is unknown.
+        $newOffset.attr('delta', 0).attr('data-valid', 'false');
+        $newOffset.find('>:first-child').text('—');
     }
+
+    const xValid = $(`#T${tool}-x-new`).attr('data-valid') === 'true';
+    const yValid = $(`#T${tool}-y-new`).attr('data-valid') === 'true';
+    $(`#T${tool}-copy-all`).prop('disabled', !(xValid && yValid));
 }

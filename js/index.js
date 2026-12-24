@@ -1,4 +1,6 @@
 // Global variables and utility functions
+let axiscopeToolChangeInProgress = false;
+window.axiscopeToolChangeInProgress = false;
 let printerIp = '';
 let WebcamPath = '/webcam?action=stream';
 let path = '/webcam?action=stream';
@@ -20,32 +22,51 @@ function isValidIP(input) {
 }
 
 function updatePage() {
-  $.get(printerUrl(printerIp,"/printer/objects/query?gcode_move&toolhead&toolchanger&quad_gantry_level&stepper_enable&axiscope"), function(data){
-    // console.log(printerUrl)
-    if (data['result']) {
+  // Query only objects shared by both backends. YUDX deliberately has no
+  // Viesturz [toolchanger] object, so it must never be part of this request.
+  $.get(printerUrl(printerIp,"/printer/objects/query?gcode_move&toolhead&quad_gantry_level&stepper_enable&axiscope"), function(data){
+    if (!data || !data.result || !data.result.status) return;
 
-      var positions   = data['result']['status']['gcode_move']['position'];
-      var gcode_pos   = data['result']['status']['gcode_move']['gcode_position'];
-      var homed       = data['result']['status']['toolhead']['homed_axes'] == "xyz";
-      var qgl_done    = data['result']['status']['quad_gantry_level']['applied'];
-      var steppers    = data['result']['status']['stepper_enable']['steppers'];
-      // var initialized = data['result']['status']['toolchanger']['status'] == "ready";
-      var tool_number = data['result']['status']['toolchanger']['tool_number'];
-      var tools       = data['result']['status']['toolchanger']['tool_numbers'];
+    const status = data.result.status;
+    const positions = status.gcode_move.position;
+    const gcode_pos = status.gcode_move.gcode_position;
+    const homed = status.toolhead.homed_axes === "xyz";
+    const qgl_done = status.quad_gantry_level.applied;
+    const steppers = status.stepper_enable.steppers;
+    const axis_min = status.toolhead.axis_minimum;
+    const axis_max = status.toolhead.axis_maximum;
+    const axiscope = status.axiscope;
 
-      var axis_min    = data['result']['status']['toolhead']['axis_minimum'];
-      var axis_max    = data['result']['status']['toolhead']['axis_maximum'];
-      var axiscope    = data['result']['status']['axiscope'];
+    updatePositions(positions, gcode_pos);
+    updateHoming(homed);
+    updateQGL(qgl_done);
+    updateMotor(checkActiveStepper(steppers));
+    updateBedMap(axiscope, axis_min, axis_max, gcode_pos);
+    updateLedControl(axiscope);
 
-      updatePositions(positions, gcode_pos);
-      updateHoming(homed);
-      updateQGL(qgl_done);
-      updateMotor(checkActiveStepper(steppers));
-      updateTools(tools, tool_number);
-      updateBedMap(axiscope, axis_min, axis_max, gcode_pos);
-      updateLedControl(axiscope);
+    if (axiscope && axiscope.yudx_mode) {
+      // Apply the same strict sensor/active-tool consistency check used by
+      // the dedicated YUDX poller. Never re-enable tool changes from a weaker
+      // status path while the Hall sensor state is contradictory.
+      const toolNumbers = axiscope.tool_numbers || [];
+      const activeTool = Number(axiscope.active_tool_number ?? -1);
+      const validYudxState = axiscope.yudx_tool_state === 'empty'
+        ? activeTool === -1
+        : axiscope.yudx_tool_state === 'mounted' &&
+          toolNumbers.some(number => Number(number) === activeTool);
+      updateTools(toolNumbers, activeTool, validYudxState);
+    } else {
+      // Keep the original Viesturz path, but query its object only when needed.
+      $.get(printerUrl(printerIp, "/printer/objects/query?toolchanger"), function(tcData) {
+        const toolchanger = tcData?.result?.status?.toolchanger;
+        if (!toolchanger) {
+          console.error("Viesturz toolchanger status unavailable");
+          return;
+        }
+        updateTools(toolchanger.tool_numbers || [], toolchanger.tool_number);
+      }).fail(error => console.error("Failed to query toolchanger status:", error));
     }
-  });
+  }).fail(error => console.error("Failed to query printer status:", error));
 }
 
 let isLedSliderActive = false;
@@ -804,8 +825,48 @@ $(document).on("click", "button", function(e) {
         $("#captured-y").find(">:first-child").text(y_pos);
         $("#captured-z").find(">:first-child").text(z_pos);
     } else if ($(this).is("#toolchange")) {
-        const url = toolChangeURL($(this).data("tool"));
-        $.get(url, function(data){});
+        if (axiscopeToolChangeInProgress) return;
+
+        axiscopeToolChangeInProgress = true;
+        window.axiscopeToolChangeInProgress = true;
+        window.axiscopeToolChangeGeneration =
+            (window.axiscopeToolChangeGeneration || 0) + 1;
+        $("#tool-list button[id='toolchange']")
+            .prop("disabled", true)
+            .addClass("disabled");
+
+        const tool = $(this).data("tool");
+        const url = toolChangeURL(tool);
+        $.get(url)
+            .done(function() {
+                // The backend reports success only after the Hall sensors
+                // confirm that the requested YUDX tool is mounted.
+                window.axiscopeToolChangeGeneration =
+                    (window.axiscopeToolChangeGeneration || 0) + 1;
+                axiscopeToolChangeInProgress = false;
+                window.axiscopeToolChangeInProgress = false;
+                getTools("Werkzeug T" + tool + " erfolgreich ausgewählt und durch Hall-Sensoren bestätigt.", "success");
+            })
+            .fail(function(xhr) {
+                window.axiscopeToolChangeGeneration =
+                    (window.axiscopeToolChangeGeneration || 0) + 1;
+                axiscopeToolChangeInProgress = false;
+                window.axiscopeToolChangeInProgress = false;
+
+                const detail = xhr.responseJSON?.error || xhr.responseText
+                    || xhr.statusText || "Unknown Moonraker error";
+                console.error("Tool change to T" + tool + " failed:", detail);
+
+                const message = "Werkzeugwechsel zu T" + tool + " fehlgeschlagen: " + detail;
+                if (window.axiscopeYudxMode) {
+                    // Re-read the Hall sensors before allowing another selection.
+                    // Keep the precise backend failure visible after the refresh.
+                    getTools(message, "danger");
+                } else {
+                    getTools();
+                    window.alert(message);
+                }
+            });
     }
 });
 
