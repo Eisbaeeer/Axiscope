@@ -938,4 +938,5 @@ function updateOffset(tool, axis) {
     const xValid = $(`#T${tool}-x-new`).attr('data-valid') === 'true';
     const yValid = $(`#T${tool}-y-new`).attr('data-valid') === 'true';
     $(`#T${tool}-copy-all`).prop('disabled', !(xValid && yValid));
+    saveYudxCalibrationState();
 }
