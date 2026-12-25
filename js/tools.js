@@ -203,9 +203,15 @@ function readYudxCalibrationState() {
 function saveYudxCalibrationState() {
   if (!window.axiscopeYudxMode) return;
   try {
+    const previousState = readYudxCalibrationState() || {};
     const state = { captured: {}, tools: {} };
     ["x", "y", "z"].forEach(axis => {
-      state.captured[axis] = $("#captured-" + axis).find("small").text();
+      const displayedValue = $("#captured-" + axis).find("small").text().trim();
+      // Never replace a valid saved T0 reference with an empty value during
+      // an asynchronous UI rebuild or status refresh.
+      state.captured[axis] = displayedValue !== ""
+        ? displayedValue
+        : (previousState.captured?.[axis] || "");
     });
     document.querySelectorAll('button[id="toolchange"]').forEach(button => {
       const tool = String(button.getAttribute("data-tool"));
