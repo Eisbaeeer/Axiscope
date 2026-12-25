@@ -429,6 +429,72 @@ function updateAllProbeResults() {
 let yudxStatusInterval = null;
 let yudxStatusRequestPending = false;
 
+
+let yudxHallSensorRequestPending = false;
+
+function updateYudxHallSensorPanel() {
+  if (!window.axiscopeYudxMode || !printerIp || yudxHallSensorRequestPending) return;
+
+  yudxHallSensorRequestPending = true;
+
+  const sensors = [
+    "tool_present",
+    ...Array.from({length: 8}, (_, i) => `tool${i}_docked`)
+  ];
+
+  const query = sensors
+    .map(name => "gcode_button%20" + encodeURIComponent(name))
+    .join("&");
+
+  $.get(printerUrl(printerIp, "/printer/objects/query?" + query))
+    .done(function(data) {
+      const status = data.result?.status || {};
+      const carriage = status["gcode_button tool_present"]?.state;
+
+      const sensorLabel = state => {
+        if (state === "PRESSED") return "Belegt";
+        if (state === "RELEASED") return "Frei";
+        return "Unbekannt";
+      };
+
+      const sensorClass = state => {
+        if (state === "PRESSED") return "bg-success";
+        if (state === "RELEASED") return "bg-secondary";
+        return "bg-warning text-dark";
+      };
+
+      let $panel = $("#yudx-hall-sensor-panel");
+      if (!$panel.length) {
+        $panel = $('<li>', {
+          id: "yudx-hall-sensor-panel",
+          class: "list-group-item"
+        }).prependTo("#tool-list");
+      }
+
+      let html = '<div class="fw-bold mb-2">YUDX Hall-Sensoren</div>';
+      html += '<div class="mb-2">Carriage: ';
+      html += `<span class="badge ${sensorClass(carriage)}">${sensorLabel(carriage)}</span>`;
+      html += '</div><div class="d-flex flex-wrap gap-2">';
+
+      for (let i = 0; i < 8; i++) {
+        const state = status[`gcode_button tool${i}_docked`]?.state;
+        html += `<span class="badge ${sensorClass(state)}">T${i}: ${sensorLabel(state)}</span>`;
+      }
+
+      html += '</div>';
+      $panel.html(html);
+    })
+    .fail(function() {
+      const $panel = $("#yudx-hall-sensor-panel");
+      if ($panel.length) {
+        $panel.text("YUDX Hall-Sensoren: Abfrage fehlgeschlagen");
+      }
+    })
+    .always(function() {
+      yudxHallSensorRequestPending = false;
+    });
+}
+
 function showYudxSensorWarning(message) {
   let $warning = $("#yudx-sensor-warning");
   if (!$warning.length) {
@@ -508,8 +574,12 @@ function updateYudxToolStatus() {
 
 function startYudxToolStatusUpdates() {
   updateYudxToolStatus();
+  updateYudxHallSensorPanel();
   if (yudxStatusInterval === null) {
-    yudxStatusInterval = setInterval(updateYudxToolStatus, 2000);
+    yudxStatusInterval = setInterval(function() {
+      updateYudxToolStatus();
+      updateYudxHallSensorPanel();
+    }, 2000);
   }
 }
 
