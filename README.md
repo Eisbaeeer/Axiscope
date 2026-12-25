@@ -109,11 +109,15 @@ The default sensor names therefore resolve to `tool_present` and `tool0_docked` 
 
 Do not configure the Viesturz `[toolchanger]` or `[tools_calibrate]` modules solely for Axiscope in YUDX mode. Keep your existing YUDX macros as the owner of all physical pickup/drop motions.
 
-**Important:** YUDX mode compatibility is for Axiscope's tool selection, camera alignment UI and Z measurement sequence. Axiscope does not rewrite your existing YUDX macros or automatically apply per-tool motion offsets to them. Review and transfer measured offsets into your own YUDX offset strategy only after checking the results.
+**Important:** YUDX mode compatibility is for Axiscope's tool selection, camera alignment UI and optional Z measurement sequence. Axiscope does not rewrite your pickup/drop, interlock, dock-position, fan or Hall-sensor macros.
 
-The **Copy** button for a YUDX tool exports the measured XY values as a `SET_GCODE_OFFSET X=... Y=... MOVE=0` command. Add that command to the corresponding tool branch in your existing `_TOOL_SET_OFFSET` macro; do not replace the macro blindly. The displayed Z delta is diagnostic only and is not exported as an active Z offset.
+**Capture Current Position** stores the T0 camera reference in the browser's persistent Axiscope calibration state. It does not change Klipper configuration and does not require a Klipper restart. The v2 calibration-state migration preserves the saved T0 reference but discards legacy per-tool drafts, because drafts measured against an earlier camera reference must not be used for a later save. Recapturing a different T0 reference also invalidates existing measurement drafts; the offsets already stored in Klipper are not changed.
 
-When a YUDX tool is selected, Axiscope reads its currently active X/Y offsets from Klipper's `gcode_move.homing_origin`. Offsets for tools that are not currently mounted are shown as `—` because Axiscope cannot reliably infer their values from arbitrary user macros. After a tool selection, the UI refreshes so the selected tool's active offsets are used as the baseline for the next measurement. Z is intentionally not read or modified by this XY path.
+For YUDX, the **Save measured XY offsets to Klipper** button writes only tool pairs that currently have valid X and Y measurements. Axiscope searches the Moonraker config root for exactly one CFG file containing the YUDX TOOL_SET_OFFSET macro and its eight-entry X/Y offset arrays. Before replacing the file, it creates a timestamped backup, uploads a temporary updated copy, atomically replaces the target through Moonraker's file manager, and reads the result back for verification. Only measured tool indexes are changed; unmeasured tools (including an unrepaired T7) remain untouched. Klipper must be restarted to activate the updated macro values. The Moonraker config root must be writable and its CORS/authorization settings must allow Axiscope's origin to access the file API.
+
+The per-tool **Copy** button remains available as a manual fallback. The displayed Z delta is diagnostic only and is not written by the XY save function.
+
+When a YUDX tool is selected, Axiscope reads its currently active X/Y offsets from Klipper's gcode_move.homing_origin. Offsets for tools that are not currently mounted are shown as unavailable because Axiscope cannot reliably infer them from arbitrary user macros. After a tool selection, the UI refreshes so the selected tool's active offsets are used as the baseline for the next measurement. Z is intentionally not read or modified by this XY path.
 
 ```ini
 [axiscope]
