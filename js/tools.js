@@ -503,8 +503,8 @@ async function saveYudxOffsetsToKlipper() {
     const basename = slash >= 0 ? targetPath.slice(slash + 1) : targetPath;
     const stem = basename.replace(/\.cfg$/i, "");
     const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
-    const backupPath = directory + stem + ".axiscope-backup-" + stamp + ".cfg";
-    const temporaryPath = directory + stem + ".axiscope-tmp-" + stamp + ".cfg";
+    const backupPath = directory + stem + ".axiscope-backup-" + stamp + ".bak";
+    const temporaryPath = directory + stem + ".axiscope-tmp-" + stamp + ".tmp";
 
     await uploadMoonrakerConfigFile(backupPath, target.content);
     await uploadMoonrakerConfigFile(temporaryPath, updatedContent);
@@ -520,7 +520,7 @@ async function saveYudxOffsetsToKlipper() {
         )
       );
     if (!allMatch) {
-      const restorePath = directory + stem + ".axiscope-restore-" + stamp + ".cfg";
+      const restorePath = directory + stem + ".axiscope-restore-" + stamp + ".tmp";
       await uploadMoonrakerConfigFile(restorePath, target.content);
       await moveMoonrakerConfigFile(restorePath, targetPath);
       throw new Error("Verification failed. The original config was restored from the backup.");
