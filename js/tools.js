@@ -570,22 +570,40 @@ async function saveYudxOffsetsToKlipper() {
 
 function restartKlipperAfterYudxOffsetSave() {
   if (window.axiscopeYudxOffsetsSaved !== true) return;
-  if (!window.confirm("Restart Klipper now? The printer will briefly disconnect. The updated XY offsets will become active after Klipper reconnects.")) {
-    return;
-  }
   const $status = $("#yudx-offset-save-status");
   $status.removeClass("text-success text-danger").addClass("text-muted")
-    .text("Sending FIRMWARE_RESTART …");
-  $.get(printerUrl(printerIp,
-    "/printer/gcode/script?script=" + encodeURIComponent("FIRMWARE_RESTART")))
-    .done(function() {
-      $status.text("Klipper restart requested. Wait for the printer to return to Ready.");
-      $("#restart-yudx-klipper-btn").prop("disabled", true);
+    .text("Checking printer state before restart …");
+
+  $.get(printerUrl(printerIp, "/printer/objects/query?print_stats"))
+    .done(function(data) {
+      const printState = data.result?.status?.print_stats?.state;
+      if (printState === "printing" || printState === "paused") {
+        $status.removeClass("text-muted").addClass("text-danger")
+          .text("Klipper was not restarted: a print is " + printState +
+            ". Wait until the printer is idle, then restart Klipper.");
+        return;
+      }
+      if (!window.confirm("Restart Klipper now? The printer will briefly disconnect. The updated XY offsets will become active after Klipper reconnects.")) {
+        $status.text("Config saved. Klipper restart postponed; restart when the printer is idle.");
+        return;
+      }
+      $status.text("Sending FIRMWARE_RESTART …");
+      $.get(printerUrl(printerIp,
+        "/printer/gcode/script?script=" + encodeURIComponent("FIRMWARE_RESTART")))
+        .done(function() {
+          $status.text("Klipper restart requested. Wait for the printer to return to Ready.");
+          $("#restart-yudx-klipper-btn").prop("disabled", true);
+        })
+        .fail(function(error) {
+          $status.removeClass("text-muted").addClass("text-danger")
+            .text("Config saved, but restart request failed. Restart Klipper manually: " +
+              (error.responseText || error.statusText || "unknown error"));
+        });
     })
     .fail(function(error) {
       $status.removeClass("text-muted").addClass("text-danger")
-        .text("Config saved, but restart request failed. Restart Klipper manually: " +
-          (error.responseText || error.statusText || "unknown error"));
+        .text("Could not verify print state; restart Klipper manually only after the printer is idle. " +
+          (error.responseText || error.statusText || "status query failed"));
     });
 }
 
