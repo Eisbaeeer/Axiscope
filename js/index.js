@@ -824,6 +824,7 @@ $(document).on("click", "button", function(e) {
         $("#captured-x").find(">:first-child").text(x_pos);
         $("#captured-y").find(">:first-child").text(y_pos);
         $("#captured-z").find(">:first-child").text(z_pos);
+        saveYudxCalibrationState();
     } else if ($(this).is("#toolchange")) {
         if (axiscopeToolChangeInProgress) return;
 
