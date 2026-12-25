@@ -275,6 +275,33 @@ function restoreYudxCalibrationState(toolNumbers) {
 
 
 
+
+function clearYudxCalibrationToolDrafts() {
+  document.querySelectorAll('button[id="toolchange"]').forEach(button => {
+    const tool = Number(button.getAttribute("data-tool"));
+    if (!Number.isInteger(tool)) return;
+    ["x", "y"].forEach(axis => {
+      const $input = $('input[name="T' + tool + "-" + axis + '-pos"]');
+      const $result = $("#T" + tool + "-" + axis + "-new");
+      if ($input.length) $input.val("");
+      if ($result.length) {
+        $result.find(">:first-child").text("—");
+        $result.attr("data-valid", "false").attr("delta", 0);
+      }
+    });
+    $("#T" + tool + "-copy-all").prop("disabled", true);
+  });
+  try {
+    const state = readYudxCalibrationState() || {};
+    state.tools = {};
+    state.captured = state.captured || {};
+    localStorage.setItem(YUDX_CALIBRATION_STORAGE_KEY, JSON.stringify(state));
+  } catch (error) {
+    console.warn("Could not clear old YUDX measurement drafts:", error);
+  }
+  updateYudxSaveButton();
+}
+
 function getValidYudxXYOffsetUpdates() {
   const updates = [];
   document.querySelectorAll('button[id="toolchange"]').forEach(button => {
