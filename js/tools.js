@@ -188,12 +188,24 @@ const nonZeroListItem = ({tool_number, cx_offset, cy_offset, disabled, tc_disabl
 
 
 
-const YUDX_CALIBRATION_STORAGE_KEY = "axiscope.yudx.calibration.v1";
+const YUDX_CALIBRATION_STORAGE_KEY = "axiscope.yudx.calibration.v2";
+const YUDX_CALIBRATION_LEGACY_STORAGE_KEY = "axiscope.yudx.calibration.v1";
 
 function readYudxCalibrationState() {
   try {
     const raw = localStorage.getItem(YUDX_CALIBRATION_STORAGE_KEY);
-    return raw ? JSON.parse(raw) : null;
+    if (raw) return JSON.parse(raw);
+
+    // Keep the captured T0 reference, but discard legacy tool drafts. Those
+    // drafts may have been measured against a different camera position.
+    const legacyRaw = localStorage.getItem(YUDX_CALIBRATION_LEGACY_STORAGE_KEY);
+    if (!legacyRaw) return null;
+    const legacy = JSON.parse(legacyRaw);
+    return {
+      captured: legacy && legacy.captured && typeof legacy.captured === "object"
+        ? legacy.captured : {},
+      tools: {}
+    };
   } catch (error) {
     console.warn("Could not read saved YUDX calibration:", error);
     return null;
@@ -259,6 +271,296 @@ function restoreYudxCalibrationState(toolNumbers) {
     const yValid = state.tools?.[String(tool)]?.y?.valid === true;
     $("#T" + tool + "-copy-all").prop("disabled", !(xValid && yValid));
   });
+}
+
+
+
+function getValidYudxXYOffsetUpdates() {
+  const updates = [];
+  document.querySelectorAll('button[id="toolchange"]').forEach(button => {
+    const tool = Number(button.getAttribute("data-tool"));
+    if (!Number.isInteger(tool) || tool <= 0) return; // T0 is the (0, 0) reference.
+
+    const $x = $("#T" + tool + "-x-new");
+    const $y = $("#T" + tool + "-y-new");
+    if ($x.attr("data-valid") !== "true" || $y.attr("data-valid") !== "true") return;
+
+    const x = Number($x.find(">:first-child").text());
+    const y = Number($y.find(">:first-child").text());
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    updates.push({ tool: tool, x: x, y: y });
+  });
+  return updates.sort((a, b) => a.tool - b.tool);
+}
+
+function updateYudxSaveButton() {
+  const $button = $("#save-yudx-offsets-btn");
+  if (!$button.length) return;
+  const updates = getValidYudxXYOffsetUpdates();
+  $button.prop("disabled", updates.length === 0);
+  $button.text(updates.length
+    ? "SAVE " + updates.length + " MEASURED XY OFFSET(S) TO KLIPPER"
+    : "SAVE MEASURED XY OFFSETS TO KLIPPER");
+}
+
+function yudxSaveOffsetsButton() {
+  return '<li class="list-group-item bg-body-tertiary p-2" id="yudx-config-save-panel">' +
+    '<div class="d-grid gap-2">' +
+    '<button type="button" class="btn btn-success" id="save-yudx-offsets-btn" ' +
+    'onclick="saveYudxOffsetsToKlipper()" disabled>SAVE MEASURED XY OFFSETS TO KLIPPER</button>' +
+    '<div id="yudx-offset-save-status" class="small text-muted text-center" role="status" aria-live="polite">' +
+    'Only tools with valid X and Y measurements will be written. Other tools remain unchanged.' +
+    '</div>' +
+    '<button type="button" class="btn btn-warning" id="restart-yudx-klipper-btn" ' +
+    'onclick="restartKlipperAfterYudxOffsetSave()" style="display:none">' +
+    'RESTART KLIPPER TO APPLY OFFSETS</button>' +
+    '</div></li>';
+}
+
+function yudxConfigPathUrl(path) {
+  return printerUrl(printerIp, "/server/files/config/" +
+    String(path).split("/").map(segment => encodeURIComponent(segment)).join("/"));
+}
+
+async function readMoonrakerConfigFile(path) {
+  const response = await fetch(yudxConfigPathUrl(path));
+  if (!response.ok) {
+    throw new Error("Cannot read config/" + path + " (" + response.status + "): " + await response.text());
+  }
+  return response.text();
+}
+
+async function uploadMoonrakerConfigFile(path, contents) {
+  const parts = String(path).split("/");
+  const filename = parts.pop();
+  const form = new FormData();
+  form.append("root", "config");
+  if (parts.length) form.append("path", parts.join("/"));
+  form.append("file", new Blob([contents], { type: "text/plain" }), filename);
+  const response = await fetch(printerUrl(printerIp, "/server/files/upload"), {
+    method: "POST",
+    body: form
+  });
+  if (!response.ok) {
+    throw new Error("Cannot upload config/" + path + " (" + response.status + "): " + await response.text());
+  }
+  return response.json().catch(() => ({}));
+}
+
+async function moveMoonrakerConfigFile(source, destination) {
+  const response = await fetch(printerUrl(printerIp, "/server/files/move"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      source: "config/" + source,
+      dest: "config/" + destination
+    })
+  });
+  if (!response.ok) {
+    throw new Error("Cannot replace config/" + destination + " (" + response.status + "): " + await response.text());
+  }
+  return response.json().catch(() => ({}));
+}
+
+function parseYudxOffsetMacro(content) {
+  const lines = String(content).split(/\r?\n/);
+  const headers = [];
+  const headerPattern = /^\s*\[gcode_macro\s+_TOOL_SET_OFFSET\]\s*(?:[#;].*)?$/i;
+  for (let i = 0; i < lines.length; i++) {
+    if (headerPattern.test(lines[i])) headers.push(i);
+  }
+  if (headers.length !== 1) return null;
+
+  const start = headers[0];
+  let end = lines.length;
+  for (let i = start + 1; i < lines.length; i++) {
+    if (/^\s*\[/.test(lines[i])) {
+      end = i;
+      break;
+    }
+  }
+
+  const arrays = {};
+  for (const name of ["x_offsets", "y_offsets"]) {
+    const pattern = new RegExp(
+      "^(\\\\s*\\\\{%[-+]?\\\\s*set\\\\s+" + name +
+      "\\\\s*=\\\\s*\\\\[)([^\\\\]]*)(\\\\]\\\\s*[-+]?%\\\\}\\\\s*(?:#.*)?)$"
+    );
+    const matches = [];
+    for (let i = start + 1; i < end; i++) {
+      const match = lines[i].match(pattern);
+      if (match) matches.push({ index: i, prefix: match[1], valuesText: match[2], suffix: match[3] });
+    }
+    if (matches.length !== 1) return null;
+
+    const values = matches[0].valuesText.split(",").map(value => Number(value.trim()));
+    if (values.length !== 8 || values.some(value => !Number.isFinite(value))) return null;
+    arrays[name] = { ...matches[0], values: values };
+  }
+  return { lines: lines, arrays: arrays };
+}
+
+function applyYudxOffsetUpdates(content, updates) {
+  const parsed = parseYudxOffsetMacro(content);
+  if (!parsed) {
+    throw new Error("No unique [gcode_macro _TOOL_SET_OFFSET] with valid 8-entry x_offsets/y_offsets arrays was found.");
+  }
+
+  const x = parsed.arrays.x_offsets;
+  const y = parsed.arrays.y_offsets;
+  updates.forEach(update => {
+    if (!Number.isInteger(update.tool) || update.tool < 1 || update.tool > 7) {
+      throw new Error("Invalid tool number in offset update: " + update.tool);
+    }
+    if (!Number.isFinite(update.x) || !Number.isFinite(update.y)) {
+      throw new Error("Invalid XY value for T" + update.tool);
+    }
+    x.values[update.tool] = update.x;
+    y.values[update.tool] = update.y;
+  });
+
+  parsed.lines[x.index] = x.prefix + x.values.map(value => value.toFixed(3)).join(", ") + x.suffix;
+  parsed.lines[y.index] = y.prefix + y.values.map(value => value.toFixed(3)).join(", ") + y.suffix;
+  const newline = String(content).includes("\r\n") ? "\r\n" : "\n";
+  const trailingNewline = /(?:\r?\n)$/.test(String(content));
+  return parsed.lines.join(newline) + (trailingNewline ? newline : "");
+}
+
+async function discoverYudxOffsetConfigFile() {
+  const response = await fetch(printerUrl(printerIp, "/server/files/list?root=config"));
+  if (!response.ok) {
+    throw new Error("Cannot list Klipper config files (" + response.status + "): " + await response.text());
+  }
+  const payload = await response.json();
+  const files = Array.isArray(payload) ? payload : (payload.files || payload.result?.files || []);
+  const candidates = files.filter(item =>
+    item && typeof item.path === "string" &&
+    item.path.toLowerCase().endsWith(".cfg") &&
+    item.permissions !== ""
+  );
+
+  const matches = [];
+  const batchSize = 8;
+  for (let offset = 0; offset < candidates.length; offset += batchSize) {
+    const batch = candidates.slice(offset, offset + batchSize);
+    const results = await Promise.all(batch.map(async item => {
+      try {
+        const content = await readMoonrakerConfigFile(item.path);
+        return parseYudxOffsetMacro(content) ? { path: item.path, content: content } : null;
+      } catch (error) {
+        console.warn("Skipping unreadable config file:", item.path, error);
+        return null;
+      }
+    }));
+    results.filter(Boolean).forEach(item => matches.push(item));
+  }
+
+  if (matches.length !== 1) {
+    throw new Error(matches.length === 0
+      ? "No config file with the YUDX _TOOL_SET_OFFSET macro and both offset arrays was found."
+      : "More than one config file contains _TOOL_SET_OFFSET. Automatic saving is disabled to avoid editing the wrong file.");
+  }
+  return matches[0];
+}
+
+async function saveYudxOffsetsToKlipper() {
+  const updates = getValidYudxXYOffsetUpdates();
+  const $button = $("#save-yudx-offsets-btn");
+  const $status = $("#yudx-offset-save-status");
+  const $restart = $("#restart-yudx-klipper-btn");
+
+  if (!updates.length) {
+    $status.text("No valid XY measurements are available. Nothing was written.");
+    return;
+  }
+  if (!window.axiscopeYudxMode || !printerIp) {
+    $status.text("YUDX mode or the Moonraker connection is unavailable.");
+    return;
+  }
+  const summary = updates.map(item =>
+    "T" + item.tool + " (" + item.x.toFixed(3) + ", " + item.y.toFixed(3) + ")"
+  ).join("\n");
+  if (!window.confirm(
+    "Write only these measured XY offsets to the existing YUDX _TOOL_SET_OFFSET macro?\n\n" +
+    summary +
+    "\n\nA timestamped backup will be created first. Unmeasured tools will remain unchanged."
+  )) return;
+
+  $button.prop("disabled", true).text("SAVING TO KLIPPER …");
+  $status.removeClass("text-danger text-success").addClass("text-muted")
+    .text("Finding the YUDX config file and creating a backup …");
+  $restart.hide();
+
+  try {
+    const target = await discoverYudxOffsetConfigFile();
+    const targetPath = target.path;
+    const updatedContent = applyYudxOffsetUpdates(target.content, updates);
+    if (updatedContent === target.content) {
+      throw new Error("The generated config is identical to the existing file. No change was made.");
+    }
+
+    const slash = targetPath.lastIndexOf("/");
+    const directory = slash >= 0 ? targetPath.slice(0, slash + 1) : "";
+    const basename = slash >= 0 ? targetPath.slice(slash + 1) : targetPath;
+    const stem = basename.replace(/\.cfg$/i, "");
+    const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
+    const backupPath = directory + stem + ".axiscope-backup-" + stamp + ".cfg";
+    const temporaryPath = directory + stem + ".axiscope-tmp-" + stamp + ".cfg";
+
+    await uploadMoonrakerConfigFile(backupPath, target.content);
+    await uploadMoonrakerConfigFile(temporaryPath, updatedContent);
+    await moveMoonrakerConfigFile(temporaryPath, targetPath);
+
+    const verifiedContent = await readMoonrakerConfigFile(targetPath);
+    const verified = parseYudxOffsetMacro(verifiedContent);
+    const expected = parseYudxOffsetMacro(updatedContent);
+    const allMatch = verified && expected &&
+      ["x_offsets", "y_offsets"].every(name =>
+        verified.arrays[name].values.every((value, index) =>
+          Math.abs(value - expected.arrays[name].values[index]) < 0.0005
+        )
+      );
+    if (!allMatch) {
+      const restorePath = directory + stem + ".axiscope-restore-" + stamp + ".cfg";
+      await uploadMoonrakerConfigFile(restorePath, target.content);
+      await moveMoonrakerConfigFile(restorePath, targetPath);
+      throw new Error("Verification failed. The original config was restored from the backup.");
+    }
+
+    $status.removeClass("text-muted text-danger").addClass("text-success")
+      .text("Saved and verified " + updates.length + " tool offset(s) in config/" +
+        targetPath + ". Backup: config/" + backupPath +
+        ". Restart Klipper to activate the new macro values.");
+    $restart.show();
+    window.axiscopeYudxOffsetsSaved = true;
+  } catch (error) {
+    console.error("Failed to save YUDX offsets to Klipper config:", error);
+    $status.removeClass("text-muted text-success").addClass("text-danger")
+      .text(error.message || "Saving YUDX offsets failed.");
+  } finally {
+    updateYudxSaveButton();
+  }
+}
+
+function restartKlipperAfterYudxOffsetSave() {
+  if (window.axiscopeYudxOffsetsSaved !== true) return;
+  if (!window.confirm("Restart Klipper now? The printer will briefly disconnect. The updated XY offsets will become active after Klipper reconnects.")) {
+    return;
+  }
+  const $status = $("#yudx-offset-save-status");
+  $status.removeClass("text-success text-danger").addClass("text-muted")
+    .text("Sending FIRMWARE_RESTART …");
+  $.get(printerUrl(printerIp,
+    "/printer/gcode/script?script=" + encodeURIComponent("FIRMWARE_RESTART")))
+    .done(function() {
+      $status.text("Klipper restart requested. Wait for the printer to return to Ready.");
+      $("#restart-yudx-klipper-btn").prop("disabled", true);
+    })
+    .fail(function(error) {
+      $status.removeClass("text-muted").addClass("text-danger")
+        .text("Config saved, but restart request failed. Restart Klipper manually: " +
+          (error.responseText || error.statusText || "unknown error"));
+    });
 }
 
 function toolChangeURL(tool) {
