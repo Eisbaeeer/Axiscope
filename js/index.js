@@ -821,6 +821,18 @@ $(document).on("click", "button", function(e) {
         const y_pos = parseFloat($("#pos-y").text()).toFixed(3);
         const z_pos = parseFloat($("#pos-z").text()).toFixed(3);
 
+        const previousCapture = (readYudxCalibrationState() || {}).captured || {};
+        const nextCapture = { x: x_pos, y: y_pos, z: z_pos };
+        const referenceChanged = ["x", "y", "z"].some(axis => {
+            const previous = Number(previousCapture[axis]);
+            const next = Number(nextCapture[axis]);
+            return Number.isFinite(previous) && Number.isFinite(next)
+                && Math.abs(previous - next) > 0.005;
+        });
+        if (referenceChanged && window.axiscopeYudxMode) {
+            clearYudxCalibrationToolDrafts();
+        }
+
         $("#captured-x").find(">:first-child").text(x_pos);
         $("#captured-y").find(">:first-child").text(y_pos);
         $("#captured-z").find(">:first-child").text(z_pos);
