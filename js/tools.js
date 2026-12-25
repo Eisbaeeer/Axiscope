@@ -583,6 +583,12 @@ function restartKlipperAfterYudxOffsetSave() {
             ". Wait until the printer is idle, then restart Klipper.");
         return;
       }
+      if (!["standby", "complete", "cancelled", "error"].includes(printState)) {
+        $status.removeClass("text-muted").addClass("text-danger")
+          .text("Klipper was not restarted because the printer state is unknown (" +
+            String(printState) + "). Check the printer state and restart manually when idle.");
+        return;
+      }
       if (!window.confirm("Restart Klipper now? The printer will briefly disconnect. The updated XY offsets will become active after Klipper reconnects.")) {
         $status.text("Config saved. Klipper restart postponed; restart when the printer is idle.");
         return;
