@@ -462,7 +462,7 @@ async function discoverYudxOffsetConfigFile() {
   const candidates = files.filter(item =>
     item && typeof item.path === "string" &&
     item.path.toLowerCase().endsWith(".cfg") &&
-    item.permissions !== ""
+    item.permissions === "rw"
   );
 
   const matches = [];
