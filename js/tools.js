@@ -705,7 +705,6 @@ function getTools(statusMessage = null, statusType = 'danger') {
         const yValid = calibrationDrafts[tool]?.y?.valid === true;
         $(`#T${tool}-copy-all`).prop("disabled", !(xValid && yValid));
     saveYudxCalibrationState();
-    saveYudxCalibrationState();
       });
 
       restoreYudxCalibrationState(tool_numbers);
