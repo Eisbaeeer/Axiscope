@@ -382,10 +382,9 @@ function parseYudxOffsetMacro(content) {
 
   const arrays = {};
   for (const name of ["x_offsets", "y_offsets"]) {
-    const pattern = new RegExp(
-      "^(\\\\s*\\\\{%[-+]?\\\\s*set\\\\s+" + name +
-      "\\\\s*=\\\\s*\\\\[)([^\\\\]]*)(\\\\]\\\\s*[-+]?%\\\\}\\\\s*(?:#.*)?)$"
-    );
+    const pattern = name === "x_offsets"
+      ? /^(\s*\{%[-+]?\s*set\s+x_offsets\s*=\s*\[)([^\]]*)(\]\s*[-+]?%\}\s*(?:#.*)?)$/
+      : /^(\s*\{%[-+]?\s*set\s+y_offsets\s*=\s*\[)([^\]]*)(\]\s*[-+]?%\}\s*(?:#.*)?)$/;
     const matches = [];
     for (let i = start + 1; i < end; i++) {
       const match = lines[i].match(pattern);
@@ -1015,6 +1014,8 @@ function getTools(statusMessage = null, statusType = 'danger') {
       });
 
       restoreYudxCalibrationState(tool_numbers);
+      $("#tool-list").append(yudxSaveOffsetsButton());
+      updateYudxSaveButton();
 
       getProbeResults().then(() => {
         $("#tool-list").append(calibrateButton(
@@ -1246,4 +1247,5 @@ function updateOffset(tool, axis) {
     const yValid = $(`#T${tool}-y-new`).attr('data-valid') === 'true';
     $(`#T${tool}-copy-all`).prop('disabled', !(xValid && yValid));
     saveYudxCalibrationState();
+    updateYudxSaveButton();
 }
