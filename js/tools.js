@@ -605,15 +605,46 @@ function getTools(statusMessage = null, statusType = 'danger') {
             `# Z-Delta measured against T0: ${zValue}`,
             `# Z is diagnostic only; do not copy it into the common Z offset.`
           ];
-          if (navigator.clipboard?.writeText) {
-            navigator.clipboard.writeText(commands.join("\n")).then(() => {
-              const icon = $this.find("i");
-              icon.removeClass("bi-clipboard-data").addClass("bi-clipboard-check-fill text-success");
-              setTimeout(() => icon.removeClass("bi-clipboard-check-fill text-success")
-                .addClass("bi-clipboard-data"), 1000);
-            }).catch(error => console.error("Failed to copy offsets:", error));
+          const clipboardText = commands.join("\n");
+          const showCopySuccess = () => {
+            const icon = $this.find("i");
+            icon.removeClass("bi-clipboard-data").addClass("bi-clipboard-check-fill text-success");
+            setTimeout(() => icon.removeClass("bi-clipboard-check-fill text-success")
+              .addClass("bi-clipboard-data"), 1000);
+          };
+          const copyWithLegacyFallback = () => {
+            const textarea = document.createElement("textarea");
+            textarea.value = clipboardText;
+            textarea.setAttribute("readonly", "");
+            textarea.style.position = "fixed";
+            textarea.style.opacity = "0";
+            textarea.style.pointerEvents = "none";
+            document.body.appendChild(textarea);
+            textarea.select();
+            textarea.setSelectionRange(0, textarea.value.length);
+            let copied = false;
+            try {
+              copied = document.execCommand("copy");
+            } catch (error) {
+              console.error("Legacy clipboard fallback failed:", error);
+            }
+            textarea.remove();
+            return copied;
+          };
+
+          if (navigator.clipboard?.writeText && window.isSecureContext) {
+            navigator.clipboard.writeText(clipboardText).then(showCopySuccess).catch(error => {
+              console.warn("Clipboard API failed; trying legacy copy:", error);
+              if (copyWithLegacyFallback()) {
+                showCopySuccess();
+              } else {
+                console.error("Could not copy offsets. Please copy them manually:", clipboardText);
+              }
+            });
+          } else if (copyWithLegacyFallback()) {
+            showCopySuccess();
           } else {
-            console.error("Clipboard API is not available in this browser context.");
+            console.error("Could not copy offsets. Please copy them manually:", clipboardText);
           }
         });
       });
