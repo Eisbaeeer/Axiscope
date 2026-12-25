@@ -522,7 +522,9 @@ async function saveYudxOffsetsToKlipper() {
     const targetPath = target.path;
     const updatedContent = applyYudxOffsetUpdates(target.content, updates);
     if (updatedContent === target.content) {
-      throw new Error("The generated config is identical to the existing file. No change was made.");
+      $status.removeClass("text-muted text-danger").addClass("text-success")
+        .text("All measured XY offsets already match the Klipper configuration. No write or restart is needed.");
+      return;
     }
 
     const slash = targetPath.lastIndexOf("/");
