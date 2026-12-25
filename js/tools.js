@@ -448,8 +448,8 @@ function applyYudxOffsetUpdates(content, updates) {
   parsed.lines[x.index] = x.prefix + x.values.map(value => value.toFixed(3)).join(", ") + x.suffix;
   parsed.lines[y.index] = y.prefix + y.values.map(value => value.toFixed(3)).join(", ") + y.suffix;
   const newline = String(content).includes("\r\n") ? "\r\n" : "\n";
-  const trailingNewline = /(?:\r?\n)$/.test(String(content));
-  return parsed.lines.join(newline) + (trailingNewline ? newline : "");
+  // split() retains the final empty element when the source ends with a newline.
+  return parsed.lines.join(newline);
 }
 
 async function discoverYudxOffsetConfigFile() {
