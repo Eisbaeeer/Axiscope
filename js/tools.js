@@ -187,6 +187,74 @@ const nonZeroListItem = ({tool_number, cx_offset, cy_offset, disabled, tc_disabl
 `;
 
 
+
+const YUDX_CALIBRATION_STORAGE_KEY = "axiscope.yudx.calibration.v1";
+
+function readYudxCalibrationState() {
+  try {
+    const raw = localStorage.getItem(YUDX_CALIBRATION_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch (error) {
+    console.warn("Could not read saved YUDX calibration:", error);
+    return null;
+  }
+}
+
+function saveYudxCalibrationState() {
+  if (!window.axiscopeYudxMode) return;
+  try {
+    const state = { captured: {}, tools: {} };
+    ["x", "y", "z"].forEach(axis => {
+      state.captured[axis] = $("#captured-" + axis).find("small").text();
+    });
+    document.querySelectorAll('button[id="toolchange"]').forEach(button => {
+      const tool = String(button.getAttribute("data-tool"));
+      state.tools[tool] = {};
+      ["x", "y"].forEach(axis => {
+        const $input = $('input[name="T' + tool + "-" + axis + '-pos"]');
+        const $result = $("#T" + tool + "-" + axis + "-new");
+        state.tools[tool][axis] = {
+          position: $input.length ? $input.val() : "",
+          result: $result.length ? $result.find(">:first-child").text() : "—",
+          valid: $result.attr("data-valid") === "true",
+          delta: $result.attr("delta") || 0
+        };
+      });
+    });
+    localStorage.setItem(YUDX_CALIBRATION_STORAGE_KEY, JSON.stringify(state));
+  } catch (error) {
+    console.warn("Could not save YUDX calibration:", error);
+  }
+}
+
+function restoreYudxCalibrationState(toolNumbers) {
+  const state = readYudxCalibrationState();
+  if (!state) return;
+  ["x", "y", "z"].forEach(axis => {
+    const value = state.captured?.[axis];
+    if (typeof value === "string" && value !== "") {
+      $("#captured-" + axis).find("small").text(value);
+    }
+  });
+  (toolNumbers || []).forEach(tool => {
+    ["x", "y"].forEach(axis => {
+      const draft = state.tools?.[String(tool)]?.[axis];
+      if (!draft) return;
+      const $input = $('input[name="T' + tool + "-" + axis + '-pos"]');
+      const $result = $("#T" + tool + "-" + axis + "-new");
+      if ($input.length && draft.position !== undefined) $input.val(draft.position);
+      if ($result.length) {
+        $result.find(">:first-child").text(draft.result ?? "—");
+        $result.attr("data-valid", draft.valid === true ? "true" : "false");
+        $result.attr("delta", draft.delta ?? 0);
+      }
+    });
+    const xValid = state.tools?.[String(tool)]?.x?.valid === true;
+    const yValid = state.tools?.[String(tool)]?.y?.valid === true;
+    $("#T" + tool + "-copy-all").prop("disabled", !(xValid && yValid));
+  });
+}
+
 function toolChangeURL(tool) {
   var x_pos = $("#captured-x").find(":first-child").text();
   var y_pos = $("#captured-y").find(":first-child").text();
@@ -566,7 +634,10 @@ function getTools(statusMessage = null, statusType = 'danger') {
         const xValid = calibrationDrafts[tool]?.x?.valid === true;
         const yValid = calibrationDrafts[tool]?.y?.valid === true;
         $(`#T${tool}-copy-all`).prop("disabled", !(xValid && yValid));
+    saveYudxCalibrationState();
       });
+
+      restoreYudxCalibrationState(tool_numbers);
 
       getProbeResults().then(() => {
         $("#tool-list").append(calibrateButton(
