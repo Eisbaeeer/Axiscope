@@ -252,8 +252,7 @@ function saveYudxCalibrationState() {
       const deltaText = $("#T" + tool + "-z-new").find(">:first-child").text().trim();
       const trigger = triggerText !== "" && triggerText !== "-"
         ? triggerText : (previousZ.trigger || "");
-      const delta = deltaText !== "" && deltaText !== "—"
-        ? deltaText : (previousZ.delta || "—");
+      const delta = deltaText !== "" ? deltaText : "—";
       const triggerValid = trigger !== "" && Number.isFinite(Number(trigger));
       const deltaValid = $("#T" + tool + "-z-new").attr("data-valid") === "true";
       state.tools[tool].z = {
