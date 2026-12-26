@@ -284,11 +284,11 @@ function getProbeResults() {
     const calibrationAllowed = axiscope?.yudx_mode
       ? axiscope.yudx_z_calibration_enabled === true
       : hasProbeResults;
-    // YUDX calibration must be controlled by its explicit safety opt-in.
-    // Viesturz keeps the original requirement for existing probe results.
+    const calibrationRunning = axiscope?.calibration_state === 'running';
+    // Keep the control disabled while a probe/movement sequence is active.
     const $calibrateBtn = $('#calibrate-all-btn');
     if ($calibrateBtn.length) {
-      if (calibrationAllowed) {
+      if (calibrationAllowed && !calibrationRunning) {
         $calibrateBtn.removeClass('btn-secondary').addClass('btn-primary').prop('disabled', false);
       } else {
         $calibrateBtn.removeClass('btn-primary').addClass('btn-secondary').prop('disabled', true);
@@ -445,23 +445,25 @@ function startYudxToolStatusUpdates() {
   }
 }
 
-function calibrateButton(isEnabled = false) {
+function calibrateButton(isEnabled = false, yudxMode = false) {
   const buttonClass = isEnabled ? 'btn-primary' : 'btn-secondary';
   const disabledAttr = isEnabled ? '' : 'disabled';
+  const label = yudxMode ? 'Z-CALIBRATE' : 'CALIBRATE ALL Z-OFFSETS';
+  const action = yudxMode ? 'calibrateActiveTool()' : 'calibrateAllTools()';
   return `
 <li class="list-group-item bg-body-tertiary p-2">
   <div class="container">
     <div class="row">
       <div class="col-12" >
-        <button 
-          type="button" 
-          class="btn btn-sm ${buttonClass} fs-6 border text-center h-100 w-100" 
-          style="padding-top:15px;" 
-          onclick="calibrateAllTools()"
+        <button
+          type="button"
+          class="btn btn-sm ${buttonClass} fs-6 border text-center h-100 w-100"
+          style="padding-top:15px;"
+          onclick="${action}"
           ${disabledAttr}
           id="calibrate-all-btn"
         >
-          CALIBRATE ALL Z-OFFSETS
+          ${label}
         </button>
         <div id="axiscope-calibration-status" class="small text-muted text-center mt-2"
              role="status" aria-live="polite">Bereit</div>
@@ -470,6 +472,17 @@ function calibrateButton(isEnabled = false) {
   </div>
 </li>
 `;
+}
+
+function calibrateActiveTool() {
+  const url = printerUrl(printerIp, "/printer/gcode/script?script=CALIBRATE_Z_OFFSET");
+  $.get(url)
+    .done(function() {
+      console.log("Started Z calibration for the mounted tool");
+    })
+    .fail(function(error) {
+      console.error("Failed to start Z calibration:", error);
+    });
 }
 
 function calibrateAllTools() {
@@ -570,7 +583,8 @@ function getTools(statusMessage = null, statusType = 'danger') {
 
       getProbeResults().then(() => {
         $("#tool-list").append(calibrateButton(
-          axiscope.yudx_z_calibration_enabled === true
+          axiscope.yudx_z_calibration_enabled === true,
+          true
         ));
       });
 
