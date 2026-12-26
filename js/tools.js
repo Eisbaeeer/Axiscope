@@ -1542,12 +1542,17 @@ function getTools(statusMessage = null, statusType = 'danger') {
             return;
           }
 
+          const zValid = $("#T" + tool + "-z-new").attr("data-valid") === "true"
+            && Number.isFinite(Number(zValue));
           const commands = [
-            `# YUDX T${tool} - XY offsets measured by Axiscope`,
-            `# Add this command to the T${tool} branch of _TOOL_SET_OFFSET.`,
-            `SET_GCODE_OFFSET X=${xOffset} Y=${yOffset} MOVE=0`,
-            `# Z-Delta measured against T0: ${zValue}`,
-            `# Z is diagnostic only; do not copy it into the common Z offset.`
+            "# YUDX T" + tool + " - Axiscope calibration fallback",
+            "# Set these values in the _TOOL_SET_OFFSET arrays:",
+            "# x_offsets[" + tool + "] = " + xOffset,
+            "# y_offsets[" + tool + "] = " + yOffset,
+            zValid
+              ? "# z_offsets[" + tool + "] = " + Number(zValue).toFixed(3) + "  # delta relative to T0"
+              : "# z_offsets[" + tool + "] has not been measured yet",
+            "# Keep the shared Z baseline at 1.460 mm."
           ];
           const clipboardText = commands.join("\n");
           const showCopySuccess = () => {
