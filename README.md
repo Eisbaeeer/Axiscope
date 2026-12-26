@@ -10,6 +10,7 @@ Camera-assisted XY (and optional Z) tool alignment for multi-tool 3D printers ru
 - [Overview](#overview)
 - [Hardware](#hardware)
 - [Installation](#installation)
+- [Mainsail Navigation](#mainsail-navigation)
 - [Configuration](#configuration)
   - [Basic Setup](#basic-setup)
   - [Finding the Endstop Position](#finding-the-endstop-position)
@@ -80,6 +81,25 @@ This script will:
 3. Use the Start/Stop button
 
 <img style="padding-bottom: 10px;" src="media/ServiceControl.png" alt="Service control" width="250"/><br/>
+
+
+## Mainsail Navigation
+
+You can add a direct **Axiscope** link to the Mainsail sidebar. The entry is placed between **Webcam** and **Console** and opens Axiscope in a new browser tab.
+
+The navigation template is available at [integrations/mainsail/navi.json](integrations/mainsail/navi.json). To install it on the printer, run the included installer from the Axiscope repository:
+
+```bash
+bash ~/axiscope/install-mainsail-navigation.sh
+```
+
+By default, the link points to `http://voron.fritz.box:3000`. Override the URL when using a different hostname or IP:
+
+```bash
+AXISCOPE_URL="http://<printer-hostname-or-ip>:3000" bash ~/axiscope/install-mainsail-navigation.sh
+```
+
+The installer writes to `~/printer_data/config/.theme/navi.json`. If a navigation file already exists, it creates a timestamped backup and replaces only the Axiscope entry, preserving other custom links. No Klipper or Moonraker restart is required. Reload Mainsail; if the entry is hidden, enable it under **Settings → Navigation**.
 
 ## Configuration
 
