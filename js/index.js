@@ -905,6 +905,10 @@ function measureYudxZForTool(toolNumber, $button) {
             failBeforeMove("T" + toolNumber + " Z measurement blocked: the requested tool is not confirmed as mounted by the Hall sensors. No movement was issued.");
             return;
         }
+        if (axiscope.has_probe !== true) {
+            failBeforeMove("T" + toolNumber + " Z measurement blocked: Axiscope has no configured probe input (check the PA0 pin setting). No movement was issued.");
+            return;
+        }
         const sensorPosition = [axiscope.endstop_x, axiscope.endstop_y, axiscope.endstop_z];
         if (!sensorPosition.every(value => value !== null && value !== undefined
             && Number.isFinite(Number(value)))) {
