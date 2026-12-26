@@ -570,8 +570,13 @@ async function saveYudxOffsetsToKlipper() {
     const targetPath = target.path;
     const updatedContent = applyYudxOffsetUpdates(target.content, updates);
     if (updatedContent === target.content) {
+      window.axiscopeYudxOffsetsSaved = true;
+      window.axiscopeYudxDockVerified = false;
       $status.removeClass("text-muted text-danger").addClass("text-success")
-        .text("All measured XY offsets already match the Klipper configuration. No write or restart is needed.");
+        .text("All measured XY offsets already match the Klipper configuration. No file write was needed. Verify the tool is docked before restarting Klipper.");
+      $("#dock-yudx-tool-btn").show().prop("disabled", false)
+        .text("DOCK CURRENT TOOL BEFORE RESTART");
+      $restart.hide().prop("disabled", true);
       return;
     }
 
