@@ -338,8 +338,11 @@ function yudxSaveOffsetsButton() {
     '<div id="yudx-offset-save-status" class="small text-muted text-center" role="status" aria-live="polite">' +
     'Only tools with valid X and Y measurements will be written. Other tools remain unchanged.' +
     '</div>' +
+    '<button type="button" class="btn btn-secondary" id="dock-yudx-tool-btn" ' +
+    'onclick="dockYudxToolBeforeRestart()" style="display:none">' +
+    'DOCK CURRENT TOOL BEFORE RESTART</button>' +
     '<button type="button" class="btn btn-warning" id="restart-yudx-klipper-btn" ' +
-    'onclick="restartKlipperAfterYudxOffsetSave()" style="display:none">' +
+    'onclick="restartKlipperAfterYudxOffsetSave()" style="display:none" disabled>' +
     'RESTART KLIPPER TO APPLY OFFSETS</button>' +
     '</div></li>';
 }
@@ -609,9 +612,12 @@ async function saveYudxOffsetsToKlipper() {
     $status.removeClass("text-muted text-danger").addClass("text-success")
       .text("Saved and verified " + updates.length + " tool offset(s) in config/" +
         targetPath + ". Backup: config/" + backupPath +
-        ". Restart Klipper to activate the new macro values.");
-    $restart.show();
+        ". Return the mounted tool to its dock before restarting Klipper.");
     window.axiscopeYudxOffsetsSaved = true;
+    window.axiscopeYudxDockVerified = false;
+    $("#dock-yudx-tool-btn").show().prop("disabled", false)
+      .text("DOCK CURRENT TOOL BEFORE RESTART");
+    $restart.hide().prop("disabled", true);
   } catch (error) {
     console.error("Failed to save YUDX offsets to Klipper config:", error);
     $status.removeClass("text-muted text-success").addClass("text-danger")
@@ -621,47 +627,246 @@ async function saveYudxOffsetsToKlipper() {
   }
 }
 
+function getYudxRestartStatus() {
+  return $.get(printerUrl(
+    printerIp,
+    "/printer/objects/query?print_stats&axiscope&toolhead"
+  ));
+}
+
+function isYudxPrinterIdle(status) {
+  const printState = status?.print_stats?.state;
+  return ["standby", "complete", "cancelled", "error"].includes(printState)
+    ? { idle: true, state: printState }
+    : { idle: false, state: printState };
+}
+
+function markYudxDockVerified(message) {
+  window.axiscopeYudxDockVerified = true;
+  $("#dock-yudx-tool-btn").hide().prop("disabled", false);
+  $("#restart-yudx-klipper-btn").show().prop("disabled", false);
+  $("#yudx-offset-save-status")
+    .removeClass("text-muted text-danger")
+    .addClass("text-success")
+    .text(message);
+}
+
+function showYudxDockRequired(message) {
+  window.axiscopeYudxDockVerified = false;
+  $("#restart-yudx-klipper-btn").hide().prop("disabled", true);
+  $("#dock-yudx-tool-btn").show().prop("disabled", false);
+  $("#yudx-offset-save-status")
+    .removeClass("text-muted text-success")
+    .addClass("text-danger")
+    .text(message);
+}
+
+function pollForYudxEmptyCarriage(attempt) {
+  const maxAttempts = 40;
+  $.get(printerUrl(printerIp, "/printer/objects/query?axiscope"))
+    .done(function(data) {
+      const axiscope = data.result?.status?.axiscope;
+      const state = axiscope?.yudx_tool_state;
+      const activeTool = Number(axiscope?.active_tool_number ?? -1);
+
+      if (axiscope?.yudx_mode === true && state === "empty" && activeTool === -1) {
+        markYudxDockVerified(
+          "Tool successfully returned to its dock. Hall sensors confirm an empty carriage and all tools docked. Klipper restart is now available."
+        );
+        return;
+      }
+
+      if (attempt + 1 < maxAttempts) {
+        setTimeout(function() {
+          pollForYudxEmptyCarriage(attempt + 1);
+        }, 500);
+        return;
+      }
+
+      showYudxDockRequired(
+        "TOOL_DROP was sent, but Axiscope could not confirm an empty carriage. " +
+        "Current sensor state: " + String(state || "unavailable") +
+        ", active tool: " + String(activeTool) +
+        ". Klipper was not restarted. Inspect TOOL_STATUS before moving anything."
+      );
+    })
+    .fail(function(error) {
+      if (attempt + 1 < maxAttempts) {
+        setTimeout(function() {
+          pollForYudxEmptyCarriage(attempt + 1);
+        }, 500);
+        return;
+      }
+      showYudxDockRequired(
+        "Tool-drop verification failed because Moonraker could not read Axiscope sensor status. " +
+        "Klipper was not restarted. " +
+        (error.responseText || error.statusText || "status query failed")
+      );
+    });
+}
+
+function dockYudxToolBeforeRestart() {
+  if (window.axiscopeYudxOffsetsSaved !== true) return;
+
+  const $dock = $("#dock-yudx-tool-btn");
+  const $status = $("#yudx-offset-save-status");
+  $dock.prop("disabled", true).text("CHECKING TOOL AND PRINTER STATE …");
+  $status.removeClass("text-success text-danger").addClass("text-muted")
+    .text("Checking printer state and YUDX Hall sensors before docking …");
+
+  getYudxRestartStatus()
+    .done(function(data) {
+      const status = data.result?.status || {};
+      const idle = isYudxPrinterIdle(status);
+      if (!idle.idle) {
+        showYudxDockRequired(
+          "Tool was not moved: printer state is " + String(idle.state) +
+          ". Wait until the printer is idle before docking and restarting."
+        );
+        return;
+      }
+
+      const axiscope = status.axiscope;
+      if (!axiscope || axiscope.yudx_mode !== true) {
+        showYudxDockRequired(
+          "Tool was not moved: YUDX sensor status is unavailable. Klipper restart is blocked."
+        );
+        return;
+      }
+
+      const toolState = axiscope.yudx_tool_state;
+      const activeTool = Number(axiscope.active_tool_number ?? -1);
+
+      if (toolState === "empty" && activeTool === -1) {
+        markYudxDockVerified(
+          "Carriage is already empty. Axiscope confirms all tools are docked. Klipper restart is now available."
+        );
+        return;
+      }
+
+      if (toolState !== "mounted" || !Number.isInteger(activeTool) || activeTool < 0) {
+        showYudxDockRequired(
+          "Tool was not moved because the Hall-sensor state is " +
+          String(toolState || "unknown") + ". Check TOOL_STATUS and resolve the sensor state first."
+        );
+        return;
+      }
+
+      if (activeTool === 7) {
+        showYudxDockRequired(
+          "Automatic docking is blocked for T7 because it is pending repair and recalibration. " +
+          "Do not move T7 through Axiscope. Resolve T7 manually before restarting."
+        );
+        return;
+      }
+
+      const homedAxes = String(status.toolhead?.homed_axes || "");
+      if (homedAxes !== "xyz") {
+        showYudxDockRequired(
+          "Tool was not moved: TOOL_DROP requires XYZ homed, current homed axes are '" +
+          homedAxes + "'. Home all axes first."
+        );
+        return;
+      }
+
+      if (!window.confirm(
+        "Axiscope will now run your existing TOOL_DROP macro to return the mounted tool T" +
+        activeTool + " to its own dock. The macro's existing interlocks and Hall-sensor checks remain in control. " +
+        "Klipper will not restart until Axiscope confirms that the carriage is empty and all tools are docked. Continue?"
+      )) {
+        $dock.prop("disabled", false).text("DOCK CURRENT TOOL BEFORE RESTART");
+        $status.text("Docking cancelled. Klipper has not been restarted.");
+        return;
+      }
+
+      $dock.prop("disabled", true).text("DOCKING T" + activeTool + " …");
+      $status.removeClass("text-success text-danger").addClass("text-muted")
+        .text("Running TOOL_DROP for T" + activeTool + ". Waiting for Hall-sensor confirmation …");
+
+      $.get(printerUrl(
+        printerIp,
+        "/printer/gcode/script?script=" + encodeURIComponent("TOOL_DROP")
+      ))
+        .done(function() {
+          pollForYudxEmptyCarriage(0);
+        })
+        .fail(function(error) {
+          showYudxDockRequired(
+            "TOOL_DROP failed. Klipper was not restarted. Inspect the printer console and TOOL_STATUS. " +
+            (error.responseJSON?.error || error.responseText || error.statusText || "unknown error")
+          );
+        });
+    })
+    .fail(function(error) {
+      showYudxDockRequired(
+        "Could not verify printer and Hall-sensor state. No movement or restart was issued. " +
+        (error.responseText || error.statusText || "status query failed")
+      );
+    });
+}
+
 function restartKlipperAfterYudxOffsetSave() {
   if (window.axiscopeYudxOffsetsSaved !== true) return;
-  const $status = $("#yudx-offset-save-status");
-  $status.removeClass("text-success text-danger").addClass("text-muted")
-    .text("Checking printer state before restart …");
 
-  $.get(printerUrl(printerIp, "/printer/objects/query?print_stats"))
+  const $status = $("#yudx-offset-save-status");
+  const $restart = $("#restart-yudx-klipper-btn");
+  $restart.prop("disabled", true);
+  $status.removeClass("text-success text-danger").addClass("text-muted")
+    .text("Rechecking printer idle state and empty carriage before restart …");
+
+  getYudxRestartStatus()
     .done(function(data) {
-      const printState = data.result?.status?.print_stats?.state;
-      if (printState === "printing" || printState === "paused") {
+      const printerStatus = data.result?.status || {};
+      const idle = isYudxPrinterIdle(printerStatus);
+      if (!idle.idle) {
+        $restart.prop("disabled", false);
         $status.removeClass("text-muted").addClass("text-danger")
-          .text("Klipper was not restarted: a print is " + printState +
-            ". Wait until the printer is idle, then restart Klipper.");
+          .text("Klipper was not restarted: printer state is " + String(idle.state) +
+            ". Wait until the printer is idle.");
         return;
       }
-      if (!["standby", "complete", "cancelled", "error"].includes(printState)) {
-        $status.removeClass("text-muted").addClass("text-danger")
-          .text("Klipper was not restarted because the printer state is unknown (" +
-            String(printState) + "). Check the printer state and restart manually when idle.");
+
+      const axiscope = printerStatus.axiscope;
+      const isEmpty = axiscope?.yudx_mode === true &&
+        axiscope.yudx_tool_state === "empty" &&
+        Number(axiscope.active_tool_number ?? -1) === -1;
+
+      if (!isEmpty || window.axiscopeYudxDockVerified !== true) {
+        showYudxDockRequired(
+          "Klipper restart blocked: the carriage must first be confirmed empty by all YUDX Hall sensors. " +
+          "Use DOCK CURRENT TOOL BEFORE RESTART."
+        );
         return;
       }
-      if (!window.confirm("Restart Klipper now? The printer will briefly disconnect. The updated XY offsets will become active after Klipper reconnects.")) {
-        $status.text("Config saved. Klipper restart postponed; restart when the printer is idle.");
+
+      if (!window.confirm(
+        "All YUDX tools are confirmed docked. Restart Klipper now? " +
+        "The printer will briefly disconnect and the updated XY offsets will become active after reconnecting."
+      )) {
+        $restart.prop("disabled", false);
+        $status.text("Config saved and tool docked. Klipper restart postponed.");
         return;
       }
+
       $status.text("Sending FIRMWARE_RESTART …");
       $.get(printerUrl(printerIp,
         "/printer/gcode/script?script=" + encodeURIComponent("FIRMWARE_RESTART")))
         .done(function() {
           $status.text("Klipper restart requested. Wait for the printer to return to Ready.");
-          $("#restart-yudx-klipper-btn").prop("disabled", true);
+          $restart.prop("disabled", true);
+          $("#dock-yudx-tool-btn").prop("disabled", true);
         })
         .fail(function(error) {
+          $restart.prop("disabled", false);
           $status.removeClass("text-muted").addClass("text-danger")
-            .text("Config saved, but restart request failed. Restart Klipper manually: " +
+            .text("Config saved and tool docked, but restart request failed. Restart Klipper manually: " +
               (error.responseText || error.statusText || "unknown error"));
         });
     })
     .fail(function(error) {
+      $restart.prop("disabled", false);
       $status.removeClass("text-muted").addClass("text-danger")
-        .text("Could not verify print state; restart Klipper manually only after the printer is idle. " +
+        .text("Could not verify print state and Hall sensors; restart was blocked. " +
           (error.responseText || error.statusText || "status query failed"));
     });
 }
