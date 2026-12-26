@@ -802,6 +802,55 @@ function initializePositionBars() {
     });
 }
 
+// Convert Moonraker errors to readable text instead of displaying "[object Object]".
+function formatMoonrakerError(xhr) {
+    const formatValue = (value, seen = new WeakSet()) => {
+        if (typeof value === "string") {
+            const trimmed = value.trim();
+            if (!trimmed) return "";
+            if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+                try {
+                    const parsed = JSON.parse(trimmed);
+                    if (parsed && typeof parsed === "object") {
+                        return formatValue(parsed, seen);
+                    }
+                } catch (error) {
+                    // Keep non-JSON response text as-is.
+                }
+            }
+            return trimmed;
+        }
+        if (value instanceof Error && value.message) return value.message;
+        if (typeof value === "number" || typeof value === "boolean") return String(value);
+        if (!value || typeof value !== "object" || seen.has(value)) return "";
+        seen.add(value);
+
+        for (const key of ["message", "error", "msg", "reason", "detail", "description"]) {
+            if (value[key] !== undefined && value[key] !== value) {
+                const nested = formatValue(value[key], seen);
+                if (nested) return nested;
+            }
+        }
+        try {
+            return JSON.stringify(value);
+        } catch (error) {
+            return "";
+        }
+    };
+
+    for (const candidate of [
+        xhr?.responseJSON?.error,
+        xhr?.responseJSON?.message,
+        xhr?.responseJSON,
+        xhr?.responseText,
+        xhr?.statusText
+    ]) {
+        const message = formatValue(candidate);
+        if (message) return message;
+    }
+    return "Unknown Moonraker error";
+}
+
 // Button click handlers
 $(document).on("click", "button", function(e) {
     if ($(this).data("url")) {
@@ -858,7 +907,7 @@ $(document).on("click", "button", function(e) {
                     (window.axiscopeToolChangeGeneration || 0) + 1;
                 axiscopeToolChangeInProgress = false;
                 window.axiscopeToolChangeInProgress = false;
-                getTools("Werkzeug T" + tool + " erfolgreich ausgewählt und durch Hall-Sensoren bestätigt.", "success");
+                getTools("Tool T" + tool + " successfully selected and confirmed by Hall sensors.", "success");
             })
             .fail(function(xhr) {
                 window.axiscopeToolChangeGeneration =
@@ -866,11 +915,10 @@ $(document).on("click", "button", function(e) {
                 axiscopeToolChangeInProgress = false;
                 window.axiscopeToolChangeInProgress = false;
 
-                const detail = xhr.responseJSON?.error || xhr.responseText
-                    || xhr.statusText || "Unknown Moonraker error";
+                const detail = formatMoonrakerError(xhr);
                 console.error("Tool change to T" + tool + " failed:", detail);
 
-                const message = "Werkzeugwechsel zu T" + tool + " fehlgeschlagen: " + detail;
+                const message = "Tool change to T" + tool + " failed: " + detail;
                 if (window.axiscopeYudxMode) {
                     // Re-read the Hall sensors before allowing another selection.
                     // Keep the precise backend failure visible after the refresh.
