@@ -721,7 +721,7 @@ function toolChangeURL(tool) {
   // Add the movement commands
   url = url + "%0ASAVE_GCODE_STATE NAME=RESTORE_POS";
   url = url + "%0AG90";
-  url = url + "%0AG0 Z" + z_pos + " F3000";
+  url = url + "%0AG0 Z" + z_pos + " F7200";
   url = url + "%0AG0 X" + x_pos + " Y" + y_pos + " F12000";
   url = url + "%0ARESTORE_GCODE_STATE NAME=RESTORE_POS";
 
