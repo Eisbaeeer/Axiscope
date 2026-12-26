@@ -175,6 +175,7 @@ class Axiscope:
             'calibration_state': self.calibration_state,
             'calibration_error': self.calibration_error,
             'can_save_config': self.has_cfg_data is not False,
+            'has_probe': self.probe_multi_axis is not None,
             'endstop_x':       self.x_pos,
             'endstop_y':       self.y_pos,
             'endstop_z':       self.z_pos,
