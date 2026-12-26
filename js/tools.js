@@ -1117,24 +1117,63 @@ function getProbeResults() {
 }
 
 function updateProbeResults(tool_number, probeResults) {
-  // Clear the previous display first. A new calibration run resets the
-  // backend results, and missing entries must not leave stale values visible.
-  $(`#T${tool_number}-z-trigger`).find('>:first-child').text('-');
-  $(`#T${tool_number}-z-new`).find('>:first-child').text('-');
-
+  const $trigger = $("#T" + tool_number + "-z-trigger").find('>:first-child');
+  const $delta = $("#T" + tool_number + "-z-new");
   const result = probeResults[tool_number];
-  if (!result) return;
 
-  // Update Z-Trigger when a numeric measurement is available.
-  if (Number.isFinite(Number(result.z_trigger))) {
-    $(`#T${tool_number}-z-trigger`).find('>:first-child').text(Number(result.z_trigger).toFixed(3));
+  if (result) {
+    $trigger.text(Number.isFinite(Number(result.z_trigger))
+      ? Number(result.z_trigger).toFixed(3) : "-");
+
+    if (tool_number === "0" || tool_number === 0) {
+      window.axiscopeYudxZReferenceAvailable = Number.isFinite(Number(result.z_trigger));
+      if ($delta.length) {
+        $delta.find('>:first-child').text("0.000");
+        $delta.attr("data-valid", "true");
+      }
+    } else if (result.z_offset !== null && result.z_offset !== undefined
+        && Number.isFinite(Number(result.z_offset))) {
+      $delta.find('>:first-child').text(Number(result.z_offset).toFixed(3));
+      $delta.attr("data-valid", "true");
+    } else {
+      $delta.find('>:first-child').text("—");
+      $delta.attr("data-valid", "false");
+    }
+
+    if (window.axiscopeYudxMode) saveYudxCalibrationState();
+    return;
   }
 
-  // A non-reference tool has no Z delta until T0 has been measured.
-  if (tool_number !== '0' && tool_number !== 0
-      && result.z_offset !== null && result.z_offset !== undefined
-      && Number.isFinite(Number(result.z_offset))) {
-    $(`#T${tool_number}-z-new`).find('>:first-child').text(Number(result.z_offset).toFixed(3));
+  // Klipper's in-memory probe_results are cleared by FIRMWARE_RESTART.
+  // Keep the browser's confirmed calibration values visible after reconnect.
+  if (window.axiscopeYudxMode) {
+    const saved = readYudxCalibrationState()?.tools?.[String(tool_number)]?.z;
+    if (saved) {
+      if (saved.trigger !== undefined && saved.trigger !== "") $trigger.text(saved.trigger);
+      if ($delta.length && saved.delta !== undefined) {
+        $delta.find('>:first-child').text(saved.delta);
+        $delta.attr("data-valid", saved.valid === true ? "true" : "false");
+      }
+      if (String(tool_number) === "0") {
+        window.axiscopeYudxZReferenceAvailable = saved.valid === true;
+      }
+    } else {
+      $trigger.text("-");
+      if ($delta.length) {
+        $delta.find('>:first-child').text("—");
+        $delta.attr("data-valid", "false");
+      }
+      if (String(tool_number) === "0") {
+        window.axiscopeYudxZReferenceAvailable = false;
+      }
+    }
+    return;
+  }
+
+  $trigger.text("-");
+  if ($delta.length) {
+    $delta.find('>:first-child').text("—");
+    $delta.attr("data-valid", "false");
   }
 }
 
@@ -1326,6 +1365,18 @@ function startYudxToolStatusUpdates() {
   }
 }
 
+function yudxZCalibrationPanel(enabled) {
+  const message = enabled
+    ? "Measure T0 first as the Z reference. Then measure each mounted tool from its own row; its Z delta is calculated against T0."
+    : "Per-tool Z measurement is disabled. Set yudx_enable_z_calibration: True in the Axiscope configuration after verifying the probe pin and sensor position.";
+  return '<li class="list-group-item bg-body-tertiary p-2" id="yudx-z-calibration-panel">' +
+    '<div class="fw-bold mb-1">YUDX Per-Tool Z Calibration</div>' +
+    '<div class="small text-muted">' + message + '</div>' +
+    '<div id="axiscope-calibration-status" class="small text-muted text-center mt-2" role="status" aria-live="polite">' +
+    (enabled ? 'Ready — measure T0 first.' : 'Disabled') + '</div>' +
+    '</li>';
+}
+
 function calibrateButton(isEnabled = false) {
   const buttonClass = isEnabled ? 'btn-primary' : 'btn-secondary';
   const disabledAttr = isEnabled ? '' : 'disabled';
@@ -1374,6 +1425,11 @@ function getTools(statusMessage = null, statusType = 'danger') {
       return;
     }
     window.axiscopeYudxMode = axiscope.yudx_mode === true;
+    window.axiscopeYudxZCalibrationEnabled =
+      axiscope.yudx_z_calibration_enabled === true;
+    window.axiscopeYudxZReferenceAvailable =
+      !!(axiscope.probe_results && axiscope.probe_results["0"]
+        && Number.isFinite(Number(axiscope.probe_results["0"].z_trigger)));
 
     if (axiscope.yudx_mode) {
       const tool_numbers = axiscope.tool_numbers || [];
@@ -1454,10 +1510,11 @@ function getTools(statusMessage = null, statusType = 'danger') {
       updateYudxSaveButton();
 
       getProbeResults().then(() => {
-        $("#tool-list").append(calibrateButton(
+        $("#tool-list").append(yudxZCalibrationPanel(
           axiscope.yudx_z_calibration_enabled === true
         ));
       });
+      $(".z-fields").removeClass("d-none");
 
       if (axiscope.probe_results != null) {
         $(".z-fields").removeClass("d-none");
@@ -1606,9 +1663,20 @@ function updateTools(tool_numbers, tn, toolChangeAllowed = true){
   const $captureBtn = $("#capture-pos");
   $captureBtn.toggleClass("disabled", activeTool !== 0)
     .prop("disabled", activeTool !== 0);
+  const $t0Z = $("#T0-measure-z-btn");
+  const zEnabled = window.axiscopeYudxZCalibrationEnabled === true;
+  $t0Z.toggle(zEnabled).prop("disabled",
+    !zEnabled || activeTool !== 0 || !toolChangeAllowed
+    || window.axiscopeYudxZMeasurementInProgress === true);
 
   tool_numbers.forEach(function(tool_no) {
     const isActive = activeTool === Number(tool_no);
+    const $zMeasure = $("#T" + tool_no + "-measure-z-btn");
+    $zMeasure.toggle(zEnabled);
+    $zMeasure.prop("disabled",
+      !zEnabled || !toolChangeAllowed || !isActive
+      || window.axiscopeYudxZMeasurementInProgress === true
+      || (Number(tool_no) !== 0 && window.axiscopeYudxZReferenceAvailable !== true));
     // Only the mounted tool has a reliable live offset baseline in YUDX mode.
     // Keep inactive tools' saved calculations instead of invalidating them.
     if (isActive) {
