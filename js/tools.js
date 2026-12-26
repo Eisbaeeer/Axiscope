@@ -555,6 +555,11 @@ async function saveYudxOffsetsToKlipper() {
     "\n\nA timestamped backup will be created first. Unmeasured tools will remain unchanged."
   )) return;
 
+  // A new save invalidates any prior dock/restart authorization.
+  window.axiscopeYudxOffsetsSaved = false;
+  window.axiscopeYudxDockVerified = false;
+  $("#dock-yudx-tool-btn").hide().prop("disabled", true);
+  $restart.hide().prop("disabled", true);
   $button.prop("disabled", true).text("SAVING TO KLIPPER …");
   $status.removeClass("text-danger text-success").addClass("text-muted")
     .text("Finding the YUDX config file and creating a backup …");
