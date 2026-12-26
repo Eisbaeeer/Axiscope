@@ -255,8 +255,7 @@ function saveYudxCalibrationState() {
       const delta = deltaText !== "" && deltaText !== "—"
         ? deltaText : (previousZ.delta || "—");
       const triggerValid = trigger !== "" && Number.isFinite(Number(trigger));
-      const deltaValid = $("#T" + tool + "-z-new").attr("data-valid") === "true"
-        || previousZ.valid === true;
+      const deltaValid = $("#T" + tool + "-z-new").attr("data-valid") === "true";
       state.tools[tool].z = {
         trigger: trigger,
         delta: delta,
@@ -968,7 +967,7 @@ function restartKlipperAfterYudxOffsetSave() {
 
       if (!window.confirm(
         "All YUDX tools are confirmed docked. Restart Klipper now? " +
-        "The printer will briefly disconnect and the updated XY offsets will become active after reconnecting."
+        "The printer will briefly disconnect and the updated XY/Z offsets will become active after reconnecting."
       )) {
         $restart.prop("disabled", false);
         $status.text("Config saved and tool docked. Klipper restart postponed.");
@@ -1140,7 +1139,10 @@ function updateProbeResults(tool_number, probeResults) {
       $delta.attr("data-valid", "false");
     }
 
-    if (window.axiscopeYudxMode) saveYudxCalibrationState();
+    if (window.axiscopeYudxMode) {
+      saveYudxCalibrationState();
+      updateYudxSaveButton();
+    }
     return;
   }
 
