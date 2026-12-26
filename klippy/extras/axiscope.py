@@ -87,9 +87,9 @@ class Axiscope:
         self.yudx_carriage_sensor = config.get('yudx_carriage_sensor', 'tool_present')
         self.yudx_dock_sensor_prefix = config.get('yudx_dock_sensor_prefix', 'tool')
         self.yudx_dock_sensor_suffix = config.get('yudx_dock_sensor_suffix', '_docked')
-        # Automatic YUDX Z calibration stays disabled until the machine-specific
-        # pickup, travel and probe clearances have been validated.
-        self.yudx_enable_z_calibration = config.getboolean('yudx_enable_z_calibration', False)
+        # Automatic YUDX Z calibration is enabled by default. It can still be
+        # explicitly disabled in the machine config with yudx_enable_z_calibration: False.
+        self.yudx_enable_z_calibration = config.getboolean('yudx_enable_z_calibration', True)
         if self.yudx_mode:
             if (not self.yudx_tool_numbers
                     or any(number < 0 for number in self.yudx_tool_numbers)
@@ -467,9 +467,8 @@ class Axiscope:
 
         if self.yudx_mode and not self.yudx_enable_z_calibration:
             gcmd.respond_error(
-                'YUDX automatic Z calibration is disabled by default. '
-                'Enable yudx_enable_z_calibration only after validating the '
-                'complete tool-change and probe-clearance sequence.'
+                'YUDX automatic Z calibration is disabled in the Axiscope configuration. '
+                'Set yudx_enable_z_calibration: True to enable the T0-T7 sequence.'
             )
             return
 
