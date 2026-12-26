@@ -149,7 +149,7 @@ const nonZeroListItem = ({tool_number, cx_offset, cy_offset, disabled, tc_disabl
                 <span class="fs-5 lh-sm text-secondary" id="T${tool_number}-z-trigger"><small>-</small></span>
               </div>
               <div class="row">
-                <span class="fs-6 lh-sm text-secondary"><small>Z-Delta (Messwert)</small></span>
+                <span class="fs-6 lh-sm text-secondary"><small>Z Delta (Measured)</small></span>
               </div>
             </div>
           </div>
@@ -942,12 +942,12 @@ function updateCalibrationStatus(axiscope) {
 
   const state = axiscope.calibration_state || 'idle';
   const labels = {
-    idle: 'Bereit',
-    running: 'Kalibrierung läuft …',
-    completed: 'Kalibrierung abgeschlossen',
-    failed: 'Kalibrierung fehlgeschlagen'
+    idle: 'Ready',
+    running: 'Calibration in progress …',
+    completed: 'Calibration complete',
+    failed: 'Calibration failed'
   };
-  const label = labels[state] || 'Status unbekannt';
+  const label = labels[state] || 'Unknown status';
   const error = state === 'failed' && axiscope.calibration_error
     ? ': ' + axiscope.calibration_error
     : '';
@@ -1070,9 +1070,9 @@ function updateYudxHallSensorPanel() {
       const carriage = status["gcode_button tool_present"]?.state;
 
       const sensorLabel = state => {
-        if (state === "PRESSED") return "Belegt";
-        if (state === "RELEASED") return "Frei";
-        return "Unbekannt";
+        if (state === "PRESSED") return "Occupied";
+        if (state === "RELEASED") return "Free";
+        return "Unknown";
       };
 
       const sensorClass = state => {
@@ -1089,7 +1089,7 @@ function updateYudxHallSensorPanel() {
         }).prependTo("#tool-list");
       }
 
-      let html = '<div class="fw-bold mb-2">YUDX Hall-Sensoren</div>';
+      let html = '<div class="fw-bold mb-2">YUDX Hall Sensors</div>';
       html += '<div class="mb-2">Carriage: ';
       html += `<span class="badge ${sensorClass(carriage)}">${sensorLabel(carriage)}</span>`;
       html += '</div><div class="d-flex flex-wrap gap-2">';
@@ -1105,7 +1105,7 @@ function updateYudxHallSensorPanel() {
     .fail(function() {
       const $panel = $("#yudx-hall-sensor-panel");
       if ($panel.length) {
-        $panel.text("YUDX Hall-Sensoren: Abfrage fehlgeschlagen");
+        $panel.text("YUDX Hall Sensors: Request failed");
       }
     })
     .always(function() {
@@ -1220,7 +1220,7 @@ function calibrateButton(isEnabled = false) {
           CALIBRATE ALL Z-OFFSETS
         </button>
         <div id="axiscope-calibration-status" class="small text-muted text-center mt-2"
-             role="status" aria-live="polite">Bereit</div>
+             role="status" aria-live="polite">Ready</div>
       </div>
     </div>
   </div>
