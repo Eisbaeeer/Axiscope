@@ -1127,7 +1127,7 @@ function updateProbeResults(tool_number, probeResults) {
       const newTrigger = Number(result.z_trigger);
       const referenceChanged = previousT0?.valid === true
         && Number.isFinite(previousTrigger) && Number.isFinite(newTrigger)
-        && Math.abs(newTrigger - previousTrigger) > 0.005;
+        && Math.abs(newTrigger - previousTrigger) > 0.05;
 
       if (referenceChanged) {
         // Old per-tool deltas are relative to the previous T0 trigger.
