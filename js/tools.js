@@ -24,6 +24,10 @@ const zeroListItem = ({tool_number, disabled, tc_disabled}) => `
           >
             CAPTURE <br/> CURRENT <br/> POSITION
           </button>
+          <button type="button" class="btn btn-outline-primary btn-sm w-100 mt-2 yudx-z-measure-btn"
+                  id="T0-measure-z-btn" data-tool="0" style="display:none" disabled>
+            MEASURE T0 Z REFERENCE
+          </button>
       </div>
 
       <div class="col-4 border rounded bg-dark">
@@ -151,6 +155,11 @@ const nonZeroListItem = ({tool_number, cx_offset, cy_offset, disabled, tc_disabl
               <div class="row">
                 <span class="fs-6 lh-sm text-secondary"><small>Z Delta (Measured)</small></span>
               </div>
+              <button type="button" class="btn btn-outline-primary btn-sm w-100 mt-2 yudx-z-measure-btn"
+                      id="T${tool_number}-measure-z-btn" data-tool="${tool_number}"
+                      style="display:none" disabled>
+                MEASURE Z
+              </button>
             </div>
           </div>
 
@@ -238,6 +247,21 @@ function saveYudxCalibrationState() {
           delta: $result.attr("delta") || 0
         };
       });
+      const previousZ = previousState.tools?.[tool]?.z || {};
+      const triggerText = $("#T" + tool + "-z-trigger").find(">:first-child").text().trim();
+      const deltaText = $("#T" + tool + "-z-new").find(">:first-child").text().trim();
+      const trigger = triggerText !== "" && triggerText !== "-"
+        ? triggerText : (previousZ.trigger || "");
+      const delta = deltaText !== "" && deltaText !== "—"
+        ? deltaText : (previousZ.delta || "—");
+      const triggerValid = trigger !== "" && Number.isFinite(Number(trigger));
+      const deltaValid = $("#T" + tool + "-z-new").attr("data-valid") === "true"
+        || previousZ.valid === true;
+      state.tools[tool].z = {
+        trigger: trigger,
+        delta: delta,
+        valid: tool === "0" ? triggerValid : deltaValid
+      };
     });
     localStorage.setItem(YUDX_CALIBRATION_STORAGE_KEY, JSON.stringify(state));
   } catch (error) {
@@ -267,6 +291,16 @@ function restoreYudxCalibrationState(toolNumbers) {
         $result.attr("delta", draft.delta ?? 0);
       }
     });
+    const zDraft = state.tools?.[String(tool)]?.z;
+    if (zDraft) {
+      if (zDraft.trigger !== undefined && zDraft.trigger !== "") {
+        $("#T" + tool + "-z-trigger").find(">:first-child").text(zDraft.trigger);
+      }
+      if ($("#T" + tool + "-z-new").length && zDraft.delta !== undefined) {
+        $("#T" + tool + "-z-new").find(">:first-child").text(zDraft.delta);
+        $("#T" + tool + "-z-new").attr("data-valid", zDraft.valid === true ? "true" : "false");
+      }
+    }
     const xValid = state.tools?.[String(tool)]?.x?.valid === true;
     const yValid = state.tools?.[String(tool)]?.y?.valid === true;
     $("#T" + tool + "-copy-all").prop("disabled", !(xValid && yValid));
@@ -293,7 +327,11 @@ function clearYudxCalibrationToolDrafts() {
   });
   try {
     const state = readYudxCalibrationState() || {};
-    state.tools = {};
+    const preservedZ = {};
+    Object.keys(state.tools || {}).forEach(tool => {
+      if (state.tools[tool]?.z) preservedZ[tool] = { z: state.tools[tool].z };
+    });
+    state.tools = preservedZ;
     state.captured = state.captured || {};
     localStorage.setItem(YUDX_CALIBRATION_STORAGE_KEY, JSON.stringify(state));
   } catch (error) {
@@ -302,20 +340,34 @@ function clearYudxCalibrationToolDrafts() {
   updateYudxSaveButton();
 }
 
-function getValidYudxXYOffsetUpdates() {
+function getValidYudxOffsetUpdates() {
   const updates = [];
   document.querySelectorAll('button[id="toolchange"]').forEach(button => {
     const tool = Number(button.getAttribute("data-tool"));
-    if (!Number.isInteger(tool) || tool <= 0) return; // T0 is the (0, 0) reference.
+    if (!Number.isInteger(tool) || tool <= 0) return; // T0 is the XY and Z reference.
 
+    const update = { tool: tool };
     const $x = $("#T" + tool + "-x-new");
     const $y = $("#T" + tool + "-y-new");
-    if ($x.attr("data-valid") !== "true" || $y.attr("data-valid") !== "true") return;
+    if ($x.attr("data-valid") === "true" && $y.attr("data-valid") === "true") {
+      const x = Number($x.find(">:first-child").text());
+      const y = Number($y.find(">:first-child").text());
+      if (Number.isFinite(x) && Number.isFinite(y)) {
+        update.x = x;
+        update.y = y;
+      }
+    }
 
-    const x = Number($x.find(">:first-child").text());
-    const y = Number($y.find(">:first-child").text());
-    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-    updates.push({ tool: tool, x: x, y: y });
+    const $z = $("#T" + tool + "-z-new");
+    if ($z.attr("data-valid") === "true") {
+      const z = Number($z.find(">:first-child").text());
+      if (Number.isFinite(z)) update.z = z;
+    }
+
+    if ((Number.isFinite(update.x) && Number.isFinite(update.y))
+        || Number.isFinite(update.z)) {
+      updates.push(update);
+    }
   });
   return updates.sort((a, b) => a.tool - b.tool);
 }
@@ -323,20 +375,20 @@ function getValidYudxXYOffsetUpdates() {
 function updateYudxSaveButton() {
   const $button = $("#save-yudx-offsets-btn");
   if (!$button.length) return;
-  const updates = getValidYudxXYOffsetUpdates();
+  const updates = getValidYudxOffsetUpdates();
   $button.prop("disabled", updates.length === 0);
   $button.text(updates.length
-    ? "SAVE " + updates.length + " MEASURED XY OFFSET(S) TO KLIPPER"
-    : "SAVE MEASURED XY OFFSETS TO KLIPPER");
+    ? "SAVE " + updates.length + " MEASURED TOOL OFFSET(S) TO KLIPPER"
+    : "SAVE MEASURED TOOL OFFSETS TO KLIPPER");
 }
 
 function yudxSaveOffsetsButton() {
   return '<li class="list-group-item bg-body-tertiary p-2" id="yudx-config-save-panel">' +
     '<div class="d-grid gap-2">' +
     '<button type="button" class="btn btn-success" id="save-yudx-offsets-btn" ' +
-    'onclick="saveYudxOffsetsToKlipper()" disabled>SAVE MEASURED XY OFFSETS TO KLIPPER</button>' +
+    'onclick="saveYudxOffsetsToKlipper()" disabled>SAVE MEASURED TOOL OFFSETS TO KLIPPER</button>' +
     '<div id="yudx-offset-save-status" class="small text-muted text-center" role="status" aria-live="polite">' +
-    'Only tools with valid X and Y measurements will be written. Other tools remain unchanged.' +
+    'Valid XY pairs and measured Z deltas will be written. Unmeasured axes and tools remain unchanged.' +
     '</div>' +
     '<button type="button" class="btn btn-secondary" id="dock-yudx-tool-btn" ' +
     'onclick="dockYudxToolBeforeRestart()" style="display:none">' +
@@ -416,47 +468,102 @@ function parseYudxOffsetMacro(content) {
   }
 
   const arrays = {};
-  for (const name of ["x_offsets", "y_offsets"]) {
-    const pattern = name === "x_offsets"
-      ? /^(\s*\{%[-+]?\s*set\s+x_offsets\s*=\s*\[)([^\]]*)(\]\s*[-+]?%\}\s*(?:#.*)?)$/
-      : /^(\s*\{%[-+]?\s*set\s+y_offsets\s*=\s*\[)([^\]]*)(\]\s*[-+]?%\}\s*(?:#.*)?)$/;
+  for (const name of ["x_offsets", "y_offsets", "z_offsets"]) {
+    const pattern = new RegExp(
+      "^(\\s*\\{%[-+]?\\s*set\\s+" + name +
+      "\\s*=\\s*\\[)([^\\]]*)(\\]\\s*[-+]?%\\}\\s*(?:#.*)?)$"
+    );
     const matches = [];
     for (let i = start + 1; i < end; i++) {
       const match = lines[i].match(pattern);
       if (match) matches.push({ index: i, prefix: match[1], valuesText: match[2], suffix: match[3] });
     }
-    if (matches.length !== 1) return null;
+    if (name !== "z_offsets" && matches.length !== 1) return null;
+    if (name === "z_offsets" && matches.length > 1) return null;
+    if (!matches.length) continue;
 
     const values = matches[0].valuesText.split(",").map(value => Number(value.trim()));
     if (values.length !== 8 || values.some(value => !Number.isFinite(value))) return null;
     arrays[name] = { ...matches[0], values: values };
   }
-  return { lines: lines, arrays: arrays };
+  return { lines: lines, arrays: arrays, start: start, end: end };
 }
 
 function applyYudxOffsetUpdates(content, updates) {
   const parsed = parseYudxOffsetMacro(content);
   if (!parsed) {
-    throw new Error("No unique [gcode_macro _TOOL_SET_OFFSET] with valid 8-entry x_offsets/y_offsets arrays was found.");
+    throw new Error("No unique [gcode_macro _TOOL_SET_OFFSET] with valid 8-entry X/Y offset arrays was found.");
   }
 
   const x = parsed.arrays.x_offsets;
   const y = parsed.arrays.y_offsets;
+  const zUpdates = updates.filter(update => update.z !== undefined && update.z !== null);
+
   updates.forEach(update => {
     if (!Number.isInteger(update.tool) || update.tool < 1 || update.tool > 7) {
       throw new Error("Invalid tool number in offset update: " + update.tool);
     }
-    if (!Number.isFinite(update.x) || !Number.isFinite(update.y)) {
-      throw new Error("Invalid XY value for T" + update.tool);
+    if (update.x !== undefined || update.y !== undefined) {
+      if (!Number.isFinite(update.x) || !Number.isFinite(update.y)) {
+        throw new Error("Both valid X and Y values are required for T" + update.tool);
+      }
+      x.values[update.tool] = update.x;
+      y.values[update.tool] = update.y;
     }
-    x.values[update.tool] = update.x;
-    y.values[update.tool] = update.y;
+    if (update.z !== undefined && update.z !== null && !Number.isFinite(update.z)) {
+      throw new Error("Invalid Z delta for T" + update.tool);
+    }
   });
+
+  if (zUpdates.length) {
+    let z = parsed.arrays.z_offsets;
+    if (!z) {
+      const yArray = parsed.arrays.y_offsets;
+      z = {
+        index: yArray.index + 1,
+        prefix: "    {% set z_offsets = [",
+        suffix: "] %}",
+        values: Array(8).fill(0)
+      };
+      parsed.lines.splice(z.index, 0,
+        z.prefix + z.values.map(value => value.toFixed(3)).join(", ") + z.suffix);
+    }
+
+    zUpdates.forEach(update => { z.values[update.tool] = update.z; });
+
+    const offsetCommandLines = [];
+    for (let i = parsed.start + 1; i < parsed.end + (parsed.arrays.z_offsets ? 0 : 1); i++) {
+      const line = parsed.lines[i] || "";
+      if (/SET_GCODE_OFFSET/i.test(line)
+          && /x_offsets\s*\[\s*n\s*\]/i.test(line)
+          && /y_offsets\s*\[\s*n\s*\]/i.test(line)) {
+        offsetCommandLines.push(i);
+      }
+    }
+    if (offsetCommandLines.length !== 1) {
+      throw new Error("Cannot safely enable per-tool Z offsets: expected exactly one SET_GCODE_OFFSET line using x_offsets[n] and y_offsets[n].");
+    }
+
+    const commandIndex = offsetCommandLines[0];
+    const commandLine = parsed.lines[commandIndex];
+    if (/Z\s*=\s*\{\s*1\.460\s*\+\s*z_offsets\s*\[\s*n\s*\]\s*\}/i.test(commandLine)) {
+      // Already configured for the per-tool Z delta array.
+    } else if (/Z\s*=\s*1\.460\b/i.test(commandLine)) {
+      parsed.lines[commandIndex] = commandLine.replace(
+        /Z\s*=\s*1\.460\b/i,
+        "Z={1.460 + z_offsets[n]}"
+      );
+    } else {
+      throw new Error("Cannot safely enable per-tool Z offsets: the existing SET_GCODE_OFFSET command does not contain the expected common Z=1.460 baseline.");
+    }
+
+    parsed.lines[z.index] = z.prefix +
+      z.values.map(value => value.toFixed(3)).join(", ") + z.suffix;
+  }
 
   parsed.lines[x.index] = x.prefix + x.values.map(value => value.toFixed(3)).join(", ") + x.suffix;
   parsed.lines[y.index] = y.prefix + y.values.map(value => value.toFixed(3)).join(", ") + y.suffix;
   const newline = String(content).includes("\r\n") ? "\r\n" : "\n";
-  // split() retains the final empty element when the source ends with a newline.
   return parsed.lines.join(newline);
 }
 
@@ -533,7 +640,7 @@ async function discoverYudxOffsetConfigFile() {
 }
 
 async function saveYudxOffsetsToKlipper() {
-  const updates = getValidYudxXYOffsetUpdates();
+  const updates = getValidYudxOffsetUpdates();
   const $button = $("#save-yudx-offsets-btn");
   const $status = $("#yudx-offset-save-status");
   const $restart = $("#restart-yudx-klipper-btn");
@@ -546,9 +653,14 @@ async function saveYudxOffsetsToKlipper() {
     $status.text("YUDX mode or the Moonraker connection is unavailable.");
     return;
   }
-  const summary = updates.map(item =>
-    "T" + item.tool + " (" + item.x.toFixed(3) + ", " + item.y.toFixed(3) + ")"
-  ).join("\n");
+  const summary = updates.map(item => {
+    const parts = [];
+    if (Number.isFinite(item.x) && Number.isFinite(item.y)) {
+      parts.push("XY=(" + item.x.toFixed(3) + ", " + item.y.toFixed(3) + ")");
+    }
+    if (Number.isFinite(item.z)) parts.push("Z delta=" + item.z.toFixed(3));
+    return "T" + item.tool + ": " + parts.join(", ");
+  }).join("\n");
   if (!window.confirm(
     "Write only these measured XY offsets to the existing YUDX _TOOL_SET_OFFSET macro?\n\n" +
     summary +
@@ -610,6 +722,19 @@ async function saveYudxOffsetsToKlipper() {
           }
         });
       });
+    }
+    if (verified && expected && expected.arrays.z_offsets) {
+      if (!verified.arrays.z_offsets) {
+        mismatches.push("z_offsets array is missing after write");
+      } else {
+        verified.arrays.z_offsets.values.forEach((value, index) => {
+          const expectedValue = expected.arrays.z_offsets.values[index];
+          if (Math.abs(value - expectedValue) >= 0.0005) {
+            mismatches.push("z_offsets[T" + index + "] expected " +
+              expectedValue.toFixed(3) + ", read back " + value.toFixed(3));
+          }
+        });
+      }
     }
     if (mismatches.length) {
       const restorePath = directory + stem + ".axiscope-restore-" + stamp + ".tmp";
