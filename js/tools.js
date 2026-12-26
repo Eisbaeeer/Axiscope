@@ -485,15 +485,28 @@ async function discoverYudxOffsetConfigFile() {
   );
 
   const matches = [];
+  const readErrors = [];
+  const macroCandidates = [];
+  const parseErrors = [];
   const batchSize = 8;
   for (let offset = 0; offset < candidates.length; offset += batchSize) {
     const batch = candidates.slice(offset, offset + batchSize);
     const results = await Promise.all(batch.map(async item => {
       try {
-        const content = await readMoonrakerConfigFile(item.path);
-        return parseYudxOffsetMacro(content) ? { path: item.path, content: content } : null;
+        const fileContent = await readMoonrakerConfigFile(item.path);
+        const hasMacroHeader = /^\\s*\\[gcode_macro\\s+_TOOL_SET_OFFSET\\]\\s*(?:[#;].*)?$/im
+          .test(fileContent);
+        if (hasMacroHeader) macroCandidates.push(item.path);
+        const parsed = parseYudxOffsetMacro(fileContent);
+        if (parsed) return { path: item.path, content: fileContent };
+        if (hasMacroHeader) {
+          parseErrors.push(item.path + ": macro header exists, but the X/Y arrays were not parsed as exactly eight numeric entries.");
+        }
+        return null;
       } catch (error) {
-        console.warn("Skipping unreadable config file:", item.path, error);
+        const message = error && error.message ? error.message : String(error);
+        readErrors.push(item.path + ": " + message);
+        console.warn("Cannot inspect config file:", item.path, error);
         return null;
       }
     }));
@@ -501,9 +514,19 @@ async function discoverYudxOffsetConfigFile() {
   }
 
   if (matches.length !== 1) {
-    throw new Error(matches.length === 0
-      ? "No config file with the YUDX _TOOL_SET_OFFSET macro and both offset arrays was found."
-      : "More than one config file contains _TOOL_SET_OFFSET. Automatic saving is disabled to avoid editing the wrong file.");
+    if (matches.length > 1) {
+      throw new Error("More than one config file contains _TOOL_SET_OFFSET: " +
+        matches.map(item => item.path).join(", ") +
+        ". Automatic saving is disabled to avoid editing the wrong file.");
+    }
+    const details = [
+      "CFG files with rw permission: " + candidates.length,
+      "Readable files containing the macro header: " +
+        (macroCandidates.length ? macroCandidates.join(", ") : "none"),
+      parseErrors.length ? "Parser details: " + parseErrors.join(" | ") : "",
+      readErrors.length ? "Moonraker read errors (first 5): " + readErrors.slice(0, 5).join(" | ") : ""
+    ].filter(Boolean).join(" — ");
+    throw new Error("No matching YUDX offset config file found. " + details);
   }
   return matches[0];
 }
