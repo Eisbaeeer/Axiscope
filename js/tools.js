@@ -350,14 +350,12 @@ function yudxConfigPathUrl(path) {
 }
 
 async function readMoonrakerConfigFile(path) {
-  // Always bypass the browser cache. In particular, the verification read
-  // immediately after /server/files/move must see the newly replaced file.
+  // Bypass browser caching without adding non-simple request headers.
+  // Custom Cache-Control headers trigger a CORS preflight on cross-origin
+  // Moonraker requests and may cause the browser to reject the file read.
   const url = yudxConfigPathUrl(path) +
     "?_axiscope_nocache=" + encodeURIComponent(String(Date.now()));
-  const response = await fetch(url, {
-    cache: "no-store",
-    headers: { "Cache-Control": "no-cache" }
-  });
+  const response = await fetch(url, { cache: "no-store" });
   if (!response.ok) {
     throw new Error("Cannot read config/" + path + " (" + response.status + "): " + await response.text());
   }
