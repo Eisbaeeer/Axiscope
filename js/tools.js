@@ -458,7 +458,19 @@ async function discoverYudxOffsetConfigFile() {
     throw new Error("Cannot list Klipper config files (" + response.status + "): " + await response.text());
   }
   const payload = await response.json();
-  const files = Array.isArray(payload) ? payload : (payload.files || payload.result?.files || []);
+
+  // Moonraker's /server/files/list response uses { result: [...] }.
+  // Keep compatibility with alternate wrappers that expose files/files.result.
+  const files = Array.isArray(payload) ? payload
+    : Array.isArray(payload.result) ? payload.result
+    : Array.isArray(payload.files) ? payload.files
+    : Array.isArray(payload.result?.files) ? payload.result.files
+    : null;
+
+  if (!files) {
+    throw new Error("Unexpected Moonraker file-list response: expected an array in result or files.");
+  }
+
   const candidates = files.filter(item =>
     item && typeof item.path === "string" &&
     item.path.toLowerCase().endsWith(".cfg") &&
