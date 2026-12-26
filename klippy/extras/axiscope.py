@@ -111,6 +111,7 @@ class Axiscope:
         self.gcode.register_command('MOVE_TO_ZSWITCH', self.cmd_MOVE_TO_ZSWITCH, desc=self.cmd_MOVE_TO_ZSWITCH_help)
         self.gcode.register_command('PROBE_ZSWITCH',   self.cmd_PROBE_ZSWITCH, desc=self.cmd_PROBE_ZSWITCH_help)
         self.gcode.register_command('CALIBRATE_ALL_Z_OFFSETS',   self.cmd_CALIBRATE_ALL_Z_OFFSETS, desc=self.cmd_CALIBRATE_ALL_Z_OFFSETS_help)
+        self.gcode.register_command('CALIBRATE_Z_OFFSET', self.cmd_CALIBRATE_Z_OFFSET, desc=self.cmd_CALIBRATE_Z_OFFSET_help)
         self.gcode.register_command('AXISCOPE_SELECT_TOOL', self.cmd_AXISCOPE_SELECT_TOOL, desc="Select a YUDX tool with Hall-sensor validation")
 
         self.gcode.register_command('AXISCOPE_START_GCODE', self.cmd_AXISCOPE_START_GCODE, desc="Execute the Axiscope start G-code macro")
@@ -552,6 +553,82 @@ class Axiscope:
                 'Check the physical tool state before continuing. Error: %s' % e)
             return
     
+    cmd_CALIBRATE_Z_OFFSET_help = "Calibrate the mounted tool's Z offset and return to the camera position."
+
+    def cmd_CALIBRATE_Z_OFFSET(self, gcmd):
+        """Measure the currently mounted tool and return to its camera-centering position."""
+        if self.calibration_state == 'running':
+            gcmd.respond_error('Axiscope calibration is already running.')
+            return
+
+        if self.yudx_mode and not self.yudx_enable_z_calibration:
+            gcmd.respond_error(
+                'YUDX Z calibration is disabled in the Axiscope configuration. '
+                'Set yudx_enable_z_calibration: True to enable it.')
+            return
+
+        if not self.is_homed():
+            gcmd.respond_error('Must home first.')
+            return
+        if self.probe_multi_axis is None:
+            gcmd.respond_error('Z calibration requires the Axiscope probe pin configuration.')
+            return
+        if not self._require_valid_yudx_state(gcmd, require_mounted=True):
+            return
+
+        active_tool = self.get_active_tool_number()
+        if active_tool < 0:
+            gcmd.respond_error('A mounted tool must be confirmed before Z calibration.')
+            return
+
+        # The operator has manually centered this tool under the fixed camera.
+        # Save that exact position before moving to the Z switch.
+        toolhead = self.printer.lookup_object('toolhead')
+        camera_pos = list(toolhead.get_position())
+
+        self.calibration_state = 'running'
+        self.calibration_error = None
+        try:
+            self.gcode.run_script_from_command('MOVE_TO_ZSWITCH')
+            self.gcode.run_script_from_command(
+                'PROBE_ZSWITCH SAMPLES=%i' % self.samples)
+
+            # PROBE_ZSWITCH returns to its own start position (above the switch).
+            # Move back to the camera XY first while staying at that safe Z,
+            # then restore the original camera Z height.
+            safe_pos = list(camera_pos)
+            current_pos = list(toolhead.get_position())
+            safe_pos[2] = current_pos[2]
+            toolhead.move(safe_pos, self.move_speed)
+            toolhead.move(camera_pos, self.z_move_speed)
+            toolhead.wait_moves()
+
+            result = self.probe_results.get(str(active_tool), {})
+            if active_tool == 0:
+                gcmd.respond_info(
+                    'T0 Z reference measured: %.3f. Returned to camera position.'
+                    % result.get('z_trigger', 0.0))
+            else:
+                z_offset = result.get('z_offset')
+                if z_offset is None:
+                    gcmd.respond_info(
+                        'T%s Z trigger measured, but T0 reference is not available. '
+                        'Returned to camera position.' % active_tool)
+                else:
+                    gcmd.respond_info(
+                        'T%s Z offset: %.3f. Returned to camera position.'
+                        % (active_tool, z_offset))
+
+            self.calibration_state = 'completed'
+        except Exception as e:
+            # Do not issue speculative recovery moves if probing or tool state fails.
+            self.calibration_state = 'failed'
+            self.calibration_error = str(e)
+            gcmd.respond_error(
+                'Axiscope Z calibration failed. No automatic recovery movement was issued. '
+                'Check the physical tool state before continuing. Error: %s' % e)
+            return
+
     # Command handlers for custom macro G-code commands
     def cmd_AXISCOPE_START_GCODE(self, gcmd):
         """Execute the Axiscope start G-code macro"""
