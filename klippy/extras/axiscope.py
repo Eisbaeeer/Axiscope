@@ -461,6 +461,14 @@ class Axiscope:
     cmd_CALIBRATE_ALL_Z_OFFSETS_help = "Probe the Z switch for each tool to determine offset."
 
     def cmd_CALIBRATE_ALL_Z_OFFSETS(self, gcmd):
+        if self.yudx_mode:
+            gcmd.respond_error(
+                'YUDX Z calibration is performed one mounted tool at a time. '
+                'Use the Measure Z button in the active tool row. '
+                'The automatic all-tools tool-change sequence is disabled in YUDX mode.'
+            )
+            return
+
         if self.calibration_state == 'running':
             gcmd.respond_error('Axiscope calibration is already running.')
             return
