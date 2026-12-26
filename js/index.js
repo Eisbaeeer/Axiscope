@@ -864,6 +864,7 @@ function measureYudxZForTool(toolNumber, $button) {
     }
 
     window.axiscopeYudxZMeasurementInProgress = true;
+    $("#tool-list button").prop("disabled", true).addClass("disabled");
     $(".yudx-z-measure-btn").prop("disabled", true);
     if ($button && $button.length) $button.text("CHECKING …");
 
