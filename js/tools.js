@@ -494,7 +494,7 @@ async function discoverYudxOffsetConfigFile() {
     const results = await Promise.all(batch.map(async item => {
       try {
         const fileContent = await readMoonrakerConfigFile(item.path);
-        const hasMacroHeader = /^\\s*\\[gcode_macro\\s+_TOOL_SET_OFFSET\\]\\s*(?:[#;].*)?$/im
+        const hasMacroHeader = /^\s*\[gcode_macro\s+_TOOL_SET_OFFSET\]\s*(?:[#;].*)?$/im
           .test(fileContent);
         if (hasMacroHeader) macroCandidates.push(item.path);
         const parsed = parseYudxOffsetMacro(fileContent);
