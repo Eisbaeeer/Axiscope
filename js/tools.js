@@ -350,7 +350,14 @@ function yudxConfigPathUrl(path) {
 }
 
 async function readMoonrakerConfigFile(path) {
-  const response = await fetch(yudxConfigPathUrl(path));
+  // Always bypass the browser cache. In particular, the verification read
+  // immediately after /server/files/move must see the newly replaced file.
+  const url = yudxConfigPathUrl(path) +
+    "?_axiscope_nocache=" + encodeURIComponent(String(Date.now()));
+  const response = await fetch(url, {
+    cache: "no-store",
+    headers: { "Cache-Control": "no-cache" }
+  });
   if (!response.ok) {
     throw new Error("Cannot read config/" + path + " (" + response.status + "): " + await response.text());
   }
@@ -554,17 +561,28 @@ async function saveYudxOffsetsToKlipper() {
     const verifiedContent = await readMoonrakerConfigFile(targetPath);
     const verified = parseYudxOffsetMacro(verifiedContent);
     const expected = parseYudxOffsetMacro(updatedContent);
-    const allMatch = verified && expected &&
-      ["x_offsets", "y_offsets"].every(name =>
-        verified.arrays[name].values.every((value, index) =>
-          Math.abs(value - expected.arrays[name].values[index]) < 0.0005
-        )
-      );
-    if (!allMatch) {
+    const mismatches = [];
+    if (!verified) {
+      mismatches.push("the file read back from Moonraker no longer contains a parseable offset macro");
+    } else if (!expected) {
+      mismatches.push("the prepared file could not be parsed for verification");
+    } else {
+      ["x_offsets", "y_offsets"].forEach(name => {
+        verified.arrays[name].values.forEach((value, index) => {
+          const expectedValue = expected.arrays[name].values[index];
+          if (Math.abs(value - expectedValue) >= 0.0005) {
+            mismatches.push(name + "[T" + index + "] expected " +
+              expectedValue.toFixed(3) + ", read back " + value.toFixed(3));
+          }
+        });
+      });
+    }
+    if (mismatches.length) {
       const restorePath = directory + stem + ".axiscope-restore-" + stamp + ".tmp";
       await uploadMoonrakerConfigFile(restorePath, target.content);
       await moveMoonrakerConfigFile(restorePath, targetPath);
-      throw new Error("Verification failed. The original config was restored from the backup.");
+      throw new Error("Verification failed (" + mismatches.join("; ") +
+        "). The original config was restored from the backup.");
     }
 
     $status.removeClass("text-muted text-danger").addClass("text-success")
