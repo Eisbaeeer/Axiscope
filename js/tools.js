@@ -1688,7 +1688,9 @@ function updateTools(tool_numbers, tn, toolChangeAllowed = true){
     const $toolButton = $("button[name=T"+tool_no+"]");
     // Reflect the current YUDX Hall-sensor state on every status refresh.
     // The backend macro still performs its own interlock; this is UI protection.
-    $toolButton.prop("disabled", !toolChangeAllowed || isActive || window.axiscopeToolChangeInProgress === true);
+    $toolButton.prop("disabled", !toolChangeAllowed || isActive
+      || window.axiscopeToolChangeInProgress === true
+      || window.axiscopeYudxZMeasurementInProgress === true);
     if (isActive || !toolChangeAllowed || window.axiscopeToolChangeInProgress === true) {
       $toolButton.addClass("disabled");
     } else {
