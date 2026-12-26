@@ -851,6 +851,96 @@ function formatMoonrakerError(xhr) {
     return "Unknown Moonraker error";
 }
 
+function measureYudxZForTool(toolNumber, $button) {
+    if (window.axiscopeYudxZMeasurementInProgress) return;
+    if (window.axiscopeYudxZCalibrationEnabled !== true) {
+        getTools("Per-tool Z calibration is disabled in the Axiscope configuration.", "danger");
+        return;
+    }
+    if (!Number.isInteger(toolNumber) || toolNumber < 0 || toolNumber > 7) return;
+    if (toolNumber !== 0 && window.axiscopeYudxZReferenceAvailable !== true) {
+        getTools("Measure the T0 Z reference first. No movement was issued.", "danger");
+        return;
+    }
+
+    window.axiscopeYudxZMeasurementInProgress = true;
+    $(".yudx-z-measure-btn").prop("disabled", true);
+    if ($button && $button.length) $button.text("CHECKING …");
+
+    const finish = (message, type) => {
+        window.axiscopeYudxZMeasurementInProgress = false;
+        getTools(message, type);
+    };
+    const failBeforeMove = message => finish(message, "danger");
+    const failAfterMove = (stage, error) => {
+        const detail = formatMoonrakerError(error);
+        finish("T" + toolNumber + " Z measurement failed during " + stage + ". " +
+          "No automatic recovery movement was issued. Check the actual toolhead position and sensor before continuing. " +
+          "Error: " + detail, "danger");
+    };
+
+    $.get(printerUrl(printerIp, "/printer/objects/query?print_stats&toolhead&axiscope"))
+      .done(function(data) {
+        const status = data.result?.status || {};
+        const axiscope = status.axiscope || {};
+        const printState = status.print_stats?.state;
+        const idleStates = ["standby", "complete", "cancelled", "error"];
+
+        if (!idleStates.includes(printState)) {
+            failBeforeMove("T" + toolNumber + " Z measurement blocked: printer state is " +
+              String(printState || "unknown") + ". No movement was issued.");
+            return;
+        }
+        if (String(status.toolhead?.homed_axes || "") !== "xyz") {
+            failBeforeMove("T" + toolNumber + " Z measurement blocked: XYZ must be homed. No movement was issued.");
+            return;
+        }
+        if (axiscope.yudx_mode !== true || axiscope.yudx_z_calibration_enabled !== true) {
+            failBeforeMove("T" + toolNumber + " Z measurement blocked: YUDX Z calibration is not enabled. No movement was issued.");
+            return;
+        }
+        if (axiscope.yudx_tool_state !== "mounted"
+            || Number(axiscope.active_tool_number ?? -1) !== toolNumber) {
+            failBeforeMove("T" + toolNumber + " Z measurement blocked: the requested tool is not confirmed as mounted by the Hall sensors. No movement was issued.");
+            return;
+        }
+        const sensorPosition = [axiscope.endstop_x, axiscope.endstop_y, axiscope.endstop_z];
+        if (!sensorPosition.every(value => value !== null && value !== undefined
+            && Number.isFinite(Number(value)))) {
+            failBeforeMove("T" + toolNumber + " Z measurement blocked: the Z sensor position is not fully configured in Axiscope. No movement was issued.");
+            return;
+        }
+        if (toolNumber !== 0) {
+            const reference = axiscope.probe_results?.["0"]?.z_trigger;
+            if (reference === null || reference === undefined || !Number.isFinite(Number(reference))) {
+                failBeforeMove("T0 Z reference is not available in the current Klipper session. Measure T0 first. No movement was issued.");
+                return;
+            }
+        }
+
+        if ($button && $button.length) $button.text("MOVING TO SENSOR …");
+        const moveUrl = printerUrl(printerIp,
+          "/printer/gcode/script?script=" + encodeURIComponent("MOVE_TO_ZSWITCH"));
+
+        $.get(moveUrl)
+          .done(function() {
+            if ($button && $button.length) $button.text("PROBING …");
+            const probeUrl = printerUrl(printerIp,
+              "/printer/gcode/script?script=" + encodeURIComponent("PROBE_ZSWITCH"));
+            $.get(probeUrl)
+              .done(function() {
+                finish("T" + toolNumber + " Z measurement completed. The measured delta is stored in Axiscope and can be saved with the XY offsets.", "success");
+              })
+              .fail(error => failAfterMove("the probe measurement", error));
+          })
+          .fail(error => failAfterMove("the move to the Z sensor", error));
+      })
+      .fail(function(error) {
+        failBeforeMove("T" + toolNumber + " Z measurement blocked: printer state and Hall sensors could not be verified. No movement was issued. Error: " +
+          formatMoonrakerError(error));
+      });
+}
+
 // Button click handlers
 $(document).on("click", "button", function(e) {
     if ($(this).data("url")) {
@@ -865,6 +955,9 @@ $(document).on("click", "button", function(e) {
         
         $("input[name=T"+tool+"-"+axis+"-pos]").val(position);
         updateOffset(tool, axis);
+    } else if ($(this).hasClass("yudx-z-measure-btn")) {
+        const toolNumber = Number($(this).data("tool"));
+        measureYudxZForTool(toolNumber, $(this));
     } else if ($(this).is("#capture-pos")) {
         const x_pos = parseFloat($("#pos-x").text()).toFixed(3);
         const y_pos = parseFloat($("#pos-y").text()).toFixed(3);
