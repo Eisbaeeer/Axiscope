@@ -762,14 +762,6 @@ function dockYudxToolBeforeRestart() {
         return;
       }
 
-      if (activeTool === 7) {
-        showYudxDockRequired(
-          "Automatic docking is blocked for T7 because it is pending repair and recalibration. " +
-          "Do not move T7 through Axiscope. Resolve T7 manually before restarting."
-        );
-        return;
-      }
-
       const homedAxes = String(status.toolhead?.homed_axes || "");
       if (homedAxes !== "xyz") {
         showYudxDockRequired(
