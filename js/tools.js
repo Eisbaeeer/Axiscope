@@ -1121,22 +1121,62 @@ function updateProbeResults(tool_number, probeResults) {
   const result = probeResults[tool_number];
 
   if (result) {
-    $trigger.text(Number.isFinite(Number(result.z_trigger))
-      ? Number(result.z_trigger).toFixed(3) : "-");
-
     if (tool_number === "0" || tool_number === 0) {
-      window.axiscopeYudxZReferenceAvailable = Number.isFinite(Number(result.z_trigger));
+      const previousT0 = readYudxCalibrationState()?.tools?.["0"]?.z;
+      const previousTrigger = Number(previousT0?.trigger);
+      const newTrigger = Number(result.z_trigger);
+      const referenceChanged = previousT0?.valid === true
+        && Number.isFinite(previousTrigger) && Number.isFinite(newTrigger)
+        && Math.abs(newTrigger - previousTrigger) > 0.005;
+
+      if (referenceChanged) {
+        // Old per-tool deltas are relative to the previous T0 trigger.
+        // Invalidate only browser drafts; values already stored in Klipper remain untouched.
+        document.querySelectorAll('button[id="toolchange"]').forEach(button => {
+          const tool = Number(button.getAttribute("data-tool"));
+          if (tool <= 0) return;
+          const $toolDelta = $("#T" + tool + "-z-new");
+          if ($toolDelta.length) {
+            $toolDelta.find(">:first-child").text("—");
+            $toolDelta.attr("data-valid", "false");
+          }
+        });
+      }
+
+      $trigger.text(Number.isFinite(newTrigger) ? newTrigger.toFixed(3) : "-");
+      window.axiscopeYudxZReferenceAvailable = Number.isFinite(newTrigger);
       if ($delta.length) {
         $delta.find('>:first-child').text("0.000");
         $delta.attr("data-valid", "true");
       }
-    } else if (result.z_offset !== null && result.z_offset !== undefined
-        && Number.isFinite(Number(result.z_offset))) {
-      $delta.find('>:first-child').text(Number(result.z_offset).toFixed(3));
-      $delta.attr("data-valid", "true");
     } else {
-      $delta.find('>:first-child').text("—");
-      $delta.attr("data-valid", "false");
+      const reference = probeResults["0"];
+      const referenceRun = Number(reference?.last_run);
+      const toolRun = Number(result.last_run);
+      const staleAgainstT0 = Number.isFinite(referenceRun) && Number.isFinite(toolRun)
+        && toolRun < referenceRun;
+      if (staleAgainstT0) {
+        $trigger.text(Number.isFinite(Number(result.z_trigger))
+          ? Number(result.z_trigger).toFixed(3) : "-");
+        $delta.find(">:first-child").text("—");
+        $delta.attr("data-valid", "false");
+        if (window.axiscopeYudxMode) {
+          saveYudxCalibrationState();
+          updateYudxSaveButton();
+        }
+        return;
+      }
+
+      $trigger.text(Number.isFinite(Number(result.z_trigger))
+        ? Number(result.z_trigger).toFixed(3) : "-");
+      if (result.z_offset !== null && result.z_offset !== undefined
+          && Number.isFinite(Number(result.z_offset))) {
+        $delta.find('>:first-child').text(Number(result.z_offset).toFixed(3));
+        $delta.attr("data-valid", "true");
+      } else {
+        $delta.find('>:first-child').text("—");
+        $delta.attr("data-valid", "false");
+      }
     }
 
     if (window.axiscopeYudxMode) {
