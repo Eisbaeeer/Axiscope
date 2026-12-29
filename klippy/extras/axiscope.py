@@ -2,9 +2,6 @@
 import os
 import ast
 import math
-from . import tools_calibrate
-from . import toolchanger
-from . import output_pin
 
 class Axiscope:
     def __init__(self, config):
@@ -26,6 +23,7 @@ class Axiscope:
         # Optional LED PWM pin (e.g. Ember Prototype V2 camera LED)
         self.led_pwm_pin = config.get('led_pwm_pin', None)
         if self.led_pwm_pin is not None:
+            from . import output_pin
             ppins = self.printer.lookup_object('pins')
             self.led_mcu_pin = ppins.setup_pin('pwm', self.led_pwm_pin)
             max_duration = self.led_mcu_pin.get_mcu().max_nominal_duration()
@@ -66,6 +64,7 @@ class Axiscope:
 
         #setup endstop in query_endstops if pin is set
         if self.pin is not None:
+            from . import tools_calibrate
             self.probe_multi_axis = tools_calibrate.PrinterProbeMultiAxis(
                 config,
                 tools_calibrate.ProbeEndstopWrapper(config, 'x'),
@@ -146,7 +145,22 @@ class Axiscope:
         active_tool = (yudx_state['tool_number']
                        if yudx_state and yudx_state['state'] == 'mounted' else -1)
         tool_offsets = {}
+        z_offset_base = None
         if self.yudx_mode:
+            # The common YUDX Z baseline belongs to Klipper's offset macro.
+            # Expose its live variable so Axiscope never assumes a fixed value.
+            offset_macro = self.printer.lookup_object('gcode_macro _TOOL_SET_OFFSET', None)
+            if offset_macro is not None:
+                try:
+                    macro_status = offset_macro.get_status(eventtime)
+                    candidate = macro_status.get('z_offset_base',
+                                                 macro_status.get('variable_z_offset_base'))
+                    candidate = float(candidate)
+                    if math.isfinite(candidate):
+                        z_offset_base = candidate
+                except (TypeError, ValueError, AttributeError):
+                    # Missing/invalid baseline stays unknown; the UI must not guess.
+                    z_offset_base = None
             # YUDX applies the selected tool's XY correction through
             # SET_GCODE_OFFSET in _TOOL_SET_OFFSET. Klipper exposes the
             # currently active absolute offset as gcode_move.homing_origin.
@@ -176,6 +190,7 @@ class Axiscope:
             'calibration_state': self.calibration_state,
             'calibration_error': self.calibration_error,
             'can_save_config': self.has_cfg_data is not False,
+            'has_probe': self.probe_multi_axis is not None,
             'endstop_x':       self.x_pos,
             'endstop_y':       self.y_pos,
             'endstop_z':       self.z_pos,
@@ -189,6 +204,7 @@ class Axiscope:
             'yudx_tool_state': yudx_state['state'] if yudx_state else None,
             'yudx_tool_state_reason': yudx_state['reason'] if yudx_state else None,
             'yudx_z_calibration_enabled': self.yudx_enable_z_calibration if self.yudx_mode else True,
+            'z_offset_base': z_offset_base,
             'tool_offsets':    tool_offsets,
         }
 
@@ -405,15 +421,25 @@ class Axiscope:
         toolhead = self.printer.lookup_object('toolhead')
         toolhead.wait_moves()
 
-        # Get current position
+        # Switch coordinates are MACHINE coordinates.
+        # manual_move is independent of G90/G91.
         current_pos = toolhead.get_position()
+        target_x = self.x_pos
+        target_y = self.y_pos
+        target_z = self.z_pos + self.lift_z
 
-        # First move horizontally to the target X,Y at current Z height
-        #toolhead.manual_move([self.x_pos, self.y_pos, current_pos[2]], self.move_speed)
-        self.gcode_move.cmd_G1(self.gcode.create_gcode_command("G0", "G0", { 'X': self.x_pos, 'Y': self.y_pos, 'Z': current_pos[2], 'F': self.move_speed*60 }))
+        # Raise to safe height before horizontal travel.
+        safe_z = max(current_pos[2], target_z)
+        if current_pos[2] < safe_z - 0.001:
+            toolhead.manual_move([None, None, safe_z], self.z_move_speed)
+            toolhead.wait_moves()
 
-        # Then move vertically to the target Z height
-        toolhead.manual_move([None, None, self.z_pos+self.lift_z], self.z_move_speed)
+        toolhead.manual_move([target_x, target_y, None], self.move_speed)
+        toolhead.wait_moves()
+
+        if safe_z > target_z + 0.001:
+            toolhead.manual_move([None, None, target_z], self.z_move_speed)
+            toolhead.wait_moves()
 
 
     cmd_PROBE_ZSWITCH_help = "Probe the Z switch to determine offset."
@@ -462,6 +488,14 @@ class Axiscope:
     cmd_CALIBRATE_ALL_Z_OFFSETS_help = "Probe the Z switch for each tool to determine offset."
 
     def cmd_CALIBRATE_ALL_Z_OFFSETS(self, gcmd):
+        if self.yudx_mode:
+            gcmd.respond_error(
+                'YUDX Z calibration is performed one mounted tool at a time. '
+                'Use the Measure Z button in the active tool row. '
+                'The automatic all-tools tool-change sequence is disabled in YUDX mode.'
+            )
+            return
+
         if self.calibration_state == 'running':
             gcmd.respond_error('Axiscope calibration is already running.')
             return
