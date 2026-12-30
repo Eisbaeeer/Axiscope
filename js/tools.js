@@ -20,7 +20,8 @@ const zeroListItem = ({tool_number, disabled, tc_disabled}) => `
           type="button" 
           class="btn btn-sm btn-secondary fs-6 border text-center h-100 w-100 ps-5 pe-5 ${disabled}" 
           style="padding-bottom:5px; padding-top:5px;" 
-          id="capture-pos"
+          class="btn btn-sm btn-secondary fs-6 border text-center h-100 w-100 ps-5 pe-5 capture-camera-position"
+          data-tool="${tool_number}"
           >
             CAPTURE <br/> CURRENT <br/> POSITION
           </button>
@@ -1865,9 +1866,11 @@ function getTools(statusMessage = null, statusType = 'danger') {
 function updateTools(tool_numbers, tn, toolChangeAllowed = true){
   const activeTool = Number(tn);
   $("#yudx-sensor-warning").toggle(!toolChangeAllowed);
-  const $captureBtn = $("#capture-pos");
-  $captureBtn.toggleClass("disabled", activeTool !== 0)
-    .prop("disabled", activeTool !== 0);
+  $(".capture-camera-position").each(function() {
+    const captureTool = Number($(this).data("tool"));
+    const enabled = captureTool === activeTool && toolChangeAllowed;
+    $(this).toggleClass("disabled", !enabled).prop("disabled", !enabled);
+  });
   const $t0Z = $("#T0-measure-z-btn");
   const zEnabled = window.axiscopeYudxZCalibrationEnabled === true;
   $t0Z.toggle(zEnabled).prop("disabled",
