@@ -1017,7 +1017,7 @@ $(document).on("click", "button", function(e) {
             }
             const $card = $button.closest(".list-group-item");
             ["x", "y", "z"].forEach(axis => {
-              $card.find('[data-axis="' + axis + '"]').find(">:first-child")
+              $card.find('span[data-axis="' + axis + '"]').find(">:first-child")
                 .text(machinePosition[axis].toFixed(3));
             });
             if (tool === 0) {
