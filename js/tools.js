@@ -201,7 +201,16 @@ const YUDX_CALIBRATION_LEGACY_STORAGE_KEY = "axiscope.yudx.calibration.v1";
 function readYudxCalibrationState() {
   try {
     const currentRaw = localStorage.getItem(YUDX_CALIBRATION_STORAGE_KEY);
-    if (currentRaw) return JSON.parse(currentRaw);
+    if (currentRaw) {
+      const current = JSON.parse(currentRaw);
+      current.captured = current.captured && typeof current.captured === "object"
+        ? current.captured : {};
+      // Camera focus is mechanically fixed at Z=5.800 mm. Normalize older
+      // stored captures so a previous tool-dependent Z cannot affect returns.
+      current.captured.z = "5.800";
+      localStorage.setItem(YUDX_CALIBRATION_STORAGE_KEY, JSON.stringify(current));
+      return current;
+    }
 
     // v1/v2 captured Z while Axiscope displayed the raw machine position.
     // The T0 camera reference therefore includes the shared YUDX Z baseline
@@ -234,7 +243,7 @@ function saveYudxCalibrationState() {
   try {
     const previousState = readYudxCalibrationState() || {};
     const state = { captured: {}, tools: {} };
-    ["x", "y", "z"].forEach(axis => {
+    ["x", "y"].forEach(axis => {
       const displayedValue = $("#captured-" + axis).find("small").text().trim();
       // Never replace a valid saved T0 reference with an empty value during
       // an asynchronous UI rebuild or status refresh.
@@ -242,6 +251,7 @@ function saveYudxCalibrationState() {
         ? displayedValue
         : (previousState.captured?.[axis] || "");
     });
+    state.captured.z = "5.800";
     document.querySelectorAll('button[id="toolchange"]').forEach(button => {
       const tool = String(button.getAttribute("data-tool"));
       state.tools[tool] = {};
@@ -1141,7 +1151,7 @@ function toolChangeURL(tool, homingOrigin, zOffsetBase, returnOnly = false) {
   // Example T1: 100.880 - (-0.740) = 101.620; Klipper then adds -0.740
   // and the physical toolhead returns to machine X=100.880.
   if (window.axiscopeYudxMode) {
-    if (!Array.isArray(homingOrigin) || homingOrigin.length < 2) {
+    if (!Array.isArray(homingOrigin) || homingOrigin.length < 3) {
       throw new Error("Klipper did not provide the active YUDX homing_origin; camera return was blocked.");
     }
     const originX = Number(homingOrigin[0]);
