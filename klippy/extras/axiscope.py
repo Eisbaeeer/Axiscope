@@ -619,17 +619,9 @@ class Axiscope:
         toolhead = self.printer.lookup_object('toolhead')
         camera_pos = list(toolhead.get_position())
 
-        # YUDX applies the selected tool's Z correction through
-        # SET_GCODE_OFFSET. The camera reference is an uncorrected machine
-        # position, so remove the active Z offset before restoring it.
-        move_status = self.gcode_move.get_status(
-            self.printer.get_reactor().monotonic())
-        homing_origin = move_status.get('homing_origin')
-        if homing_origin is None or len(homing_origin) < 3:
-            gcmd.respond_error(
-                'Cannot restore the camera position: active G-code offset is unavailable.')
-            return
-        camera_pos[2] -= homing_origin[2]
+        # camera_pos comes directly from toolhead.get_position() and is
+        # already in machine coordinates. Do not apply or remove any G-code
+        # offset here: the YUDX Z correction must not alter camera focus.
 
         self.calibration_state = 'running'
         self.calibration_error = None
