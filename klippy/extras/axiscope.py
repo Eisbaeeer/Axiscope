@@ -162,26 +162,29 @@ class Axiscope:
                 except (TypeError, ValueError, AttributeError):
                     # Missing/invalid baseline stays unknown; the UI must not guess.
                     z_offset_base = None
-            # YUDX applies the selected tool's XY correction through
+            # YUDX applies the selected tool's XYZ correction through
             # SET_GCODE_OFFSET in _TOOL_SET_OFFSET. Klipper exposes the
             # currently active absolute offset as gcode_move.homing_origin.
             # Only the mounted tool can be reported reliably; offsets for
             # other tools remain unknown until each one is selected.
             tool_offsets = {
-                str(number): {'gcode_x_offset': None, 'gcode_y_offset': None}
+                str(number): {'gcode_x_offset': None, 'gcode_y_offset': None, 'gcode_z_offset': None}
                 for number in self.yudx_tool_numbers
             }
             if active_tool >= 0:
                 try:
                     move_status = self.gcode_move.get_status(eventtime)
                     origin = move_status.get('homing_origin')
-                    if origin is not None and len(origin) >= 2:
+                    if origin is not None and len(origin) >= 3:
                         x_offset = float(origin[0])
                         y_offset = float(origin[1])
-                        if (math.isfinite(x_offset) and math.isfinite(y_offset)):
+                        z_offset = float(origin[2])
+                        if all(math.isfinite(value) for value in
+                               (x_offset, y_offset, z_offset)):
                             tool_offsets[str(active_tool)] = {
                                 'gcode_x_offset': x_offset,
                                 'gcode_y_offset': y_offset,
+                                'gcode_z_offset': z_offset,
                             }
                 except (TypeError, ValueError, IndexError, KeyError):
                     # Keep offsets unknown if Klipper status is unavailable or invalid.
