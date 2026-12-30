@@ -994,7 +994,7 @@ $(document).on("click", "button", function(e) {
             .addClass("disabled");
 
         const tool = $(this).data("tool");
-        const statusUrl = printerUrl(printerIp, "/printer/objects/query?gcode_move");
+        const statusUrl = printerUrl(printerIp, "/printer/objects/query?gcode_move&axiscope");
 
         // First complete the physical tool change. Only then read the active
         // origin, which now belongs to the newly mounted tool.
@@ -1007,11 +1007,14 @@ $(document).on("click", "button", function(e) {
 
                 $.get(statusUrl)
                     .done(function(statusData) {
-                        const homingOrigin =
-                            statusData.result?.status?.gcode_move?.homing_origin;
-                        if (!Array.isArray(homingOrigin) || homingOrigin.length < 2 ||
+                        const status = statusData.result?.status || {};
+                        const homingOrigin = status.gcode_move?.homing_origin;
+                        const zOffsetBase = status.axiscope?.z_offset_base;
+                        if (!Array.isArray(homingOrigin) || homingOrigin.length < 3 ||
                             !Number.isFinite(Number(homingOrigin[0])) ||
-                            !Number.isFinite(Number(homingOrigin[1]))) {
+                            !Number.isFinite(Number(homingOrigin[1])) ||
+                            !Number.isFinite(Number(homingOrigin[2])) ||
+                            !Number.isFinite(Number(zOffsetBase))) {
                             finishToolChangeBlocked(
                                 "Klipper did not return a valid gcode_move.homing_origin. " +
                                 "The tool is mounted, but the camera return was not started."
@@ -1021,7 +1024,7 @@ $(document).on("click", "button", function(e) {
 
                         let returnUrl;
                         try {
-                            returnUrl = toolChangeURL(tool, homingOrigin, true);
+                            returnUrl = toolChangeURL(tool, homingOrigin, zOffsetBase, true);
                         } catch (error) {
                             finishToolChangeBlocked(
                                 "The tool is mounted, but camera return was not started: " +
