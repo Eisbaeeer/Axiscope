@@ -993,47 +993,54 @@ $(document).on("click", "button", function(e) {
     } else if ($(this).hasClass("yudx-z-measure-btn")) {
         const toolNumber = Number($(this).data("tool"));
         measureYudxZForTool(toolNumber, $(this));
-    } else if ($(this).is("#capture-pos")) {
-        // T0 establishes the reference in physical machine coordinates,
-        // never from the G-code position shown in the status bar.
+    } else if ($(this).hasClass("capture-camera-position")) {
+        // Capture the absolute machine position for the currently mounted tool.
+        // T0 additionally maintains the shared reference; T1-T7 never alter T0.
+        const tool = Number($(this).data("tool"));
+        const $button = $(this);
         $.get(printerUrl(printerIp, "/printer/objects/query?toolhead"))
           .done(function(data) {
             const position = data.result?.status?.toolhead?.position;
-            if (!Array.isArray(position) || position.length < 3 ||
+            if (!Number.isInteger(tool) || tool < 0 || tool > 7 ||
+                !Array.isArray(position) || position.length < 3 ||
                 !position.slice(0, 3).every(value => Number.isFinite(Number(value)))) {
-              console.error("Could not capture a valid T0 machine camera reference.");
+              console.error("Could not capture a valid T" + tool + " machine camera position.");
               return;
             }
             const machinePosition = {
-              x: Number(position[0]),
-              y: Number(position[1]),
-              z: Number(position[2])
+              x: Number(position[0]), y: Number(position[1]), z: Number(position[2])
             };
-            const x_pos = machinePosition.x.toFixed(3);
-            const y_pos = machinePosition.y.toFixed(3);
-            const z_pos = machinePosition.z.toFixed(3);
-            const previousCapture = (readYudxCalibrationState() || {}).captured || {};
-            const nextCapture = { x: x_pos, y: y_pos, z: z_pos };
-            const referenceChanged = ["x", "y", "z"].some(axis => {
-              const previous = Number(previousCapture[axis]);
-              const next = Number(nextCapture[axis]);
-              return Number.isFinite(previous) && Number.isFinite(next)
-                  && Math.abs(previous - next) > 0.005;
-            });
-            if (referenceChanged && window.axiscopeYudxMode) {
-              clearYudxCalibrationToolDrafts();
-            }
-
-            $("#captured-x").find(">:first-child").text(x_pos);
-            $("#captured-y").find(">:first-child").text(y_pos);
-            $("#captured-z").find(">:first-child").text(z_pos);
-            saveYudxCalibrationState();
             if (window.axiscopeYudxMode &&
-                !saveYudxToolCameraPosition(0, machinePosition)) {
-              console.error("Could not persist T0 camera machine position.");
+                !saveYudxToolCameraPosition(tool, machinePosition)) {
+              console.error("Could not persist T" + tool + " camera machine position.");
+              return;
             }
+            const $card = $button.closest(".list-group-item");
+            ["x", "y", "z"].forEach(axis => {
+              $card.find("#captured-" + axis).find(">:first-child")
+                .text(machinePosition[axis].toFixed(3));
+            });
+            if (tool === 0) {
+              const x_pos = machinePosition.x.toFixed(3);
+              const y_pos = machinePosition.y.toFixed(3);
+              const z_pos = machinePosition.z.toFixed(3);
+              const previousCapture = (readYudxCalibrationState() || {}).captured || {};
+              const nextCapture = { x: x_pos, y: y_pos, z: z_pos };
+              const referenceChanged = ["x", "y", "z"].some(axis => {
+                const previous = Number(previousCapture[axis]);
+                const next = Number(nextCapture[axis]);
+                return Number.isFinite(previous) && Number.isFinite(next)
+                    && Math.abs(previous - next) > 0.005;
+              });
+              if (referenceChanged && window.axiscopeYudxMode) clearYudxCalibrationToolDrafts();
+              $("#captured-x").find(">:first-child").text(x_pos);
+              $("#captured-y").find(">:first-child").text(y_pos);
+              $("#captured-z").find(">:first-child").text(z_pos);
+              saveYudxCalibrationState();
+            }
+            console.info("Saved T" + tool + " camera machine position:", machinePosition);
           })
-          .fail(error => console.error("Failed to capture T0 machine camera reference:", error));
+          .fail(error => console.error("Failed to capture T" + tool + " camera position:", error));
     } else if ($(this).is("#toolchange")) {
         if (axiscopeToolChangeInProgress) return;
 
