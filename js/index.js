@@ -28,7 +28,7 @@ function updatePage() {
     if (!data || !data.result || !data.result.status) return;
 
     const status = data.result.status;
-    const positions = status.gcode_move.position;
+    const machine_pos = status.toolhead.position;
     const gcode_pos = status.gcode_move.gcode_position;
     const homed = status.toolhead.homed_axes === "xyz";
     const qgl_done = status.quad_gantry_level.applied;
@@ -37,7 +37,7 @@ function updatePage() {
     const axis_max = status.toolhead.axis_maximum;
     const axiscope = status.axiscope;
 
-    updatePositions(positions, gcode_pos);
+    updatePositions(machine_pos, gcode_pos);
     updateHoming(homed);
     updateQGL(qgl_done);
     updateMotor(checkActiveStepper(steppers));
