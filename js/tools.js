@@ -213,8 +213,8 @@ function readYudxCalibrationState() {
     // Migrate the former shared T0 reference to explicit machine coordinates.
     // XY were captured with T0's zero XY offset. The fixed YUDX Z baseline is
     // added once because the old stored Z was a G-code coordinate.
-    const previousRaw = localStorage.getItem(YUDX_CALIBRATION_PREVIOUS_STORAGE_KEY)
-      || localStorage.getItem(YUDX_CALIBRATION_LEGACY_STORAGE_KEY);
+    const previousV3 = localStorage.getItem(YUDX_CALIBRATION_PREVIOUS_STORAGE_KEY);
+    const previousRaw = previousV3 || localStorage.getItem(YUDX_CALIBRATION_LEGACY_STORAGE_KEY);
     if (!previousRaw) return null;
     const previous = JSON.parse(previousRaw);
     const oldCaptured = previous && previous.captured && typeof previous.captured === "object"
@@ -225,7 +225,8 @@ function readYudxCalibrationState() {
     const captured = {
       x: Number.isFinite(x) ? x.toFixed(3) : "",
       y: Number.isFinite(y) ? y.toFixed(3) : "",
-      z: Number.isFinite(oldZ) ? (oldZ + 1.900).toFixed(3) : ""
+      z: Number.isFinite(oldZ)
+        ? (oldZ + (previousV3 ? 1.900 : 0)).toFixed(3) : ""
     };
     const tools = previous && previous.tools && typeof previous.tools === "object"
       ? previous.tools : {};
