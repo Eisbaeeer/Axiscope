@@ -1897,7 +1897,7 @@ function updateTools(tool_numbers, tn, toolChangeAllowed = true){
   $("#yudx-sensor-warning").toggle(!toolChangeAllowed);
   $(".capture-camera-position").each(function() {
     const captureTool = Number($(this).data("tool"));
-    const enabled = captureTool === activeTool && toolChangeAllowed;
+    const enabled = captureTool === 0 && activeTool === 0 && toolChangeAllowed;
     $(this).toggleClass("disabled", !enabled).prop("disabled", !enabled);
   });
   const $t0Z = $("#T0-measure-z-btn");
