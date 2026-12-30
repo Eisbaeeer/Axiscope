@@ -1024,10 +1024,14 @@ $(document).on("click", "button", function(e) {
             }
             const $card = $button.closest(".list-group-item");
             ["x", "y", "z"].forEach(axis => {
+              const displayedValue = machinePosition[axis] - Number(referenceOrigin[
+                axis === "x" ? "gcode_x_offset" :
+                axis === "y" ? "gcode_y_offset" : "gcode_z_offset"
+              ]);
               $card.find('span[data-axis="' + axis + '"]').find(">:first-child")
-                .text(machinePosition[axis].toFixed(3));
+                .text(displayedValue.toFixed(3));
               $("#captured-" + axis).find(">:first-child")
-                .text(machinePosition[axis].toFixed(3));
+                .text(displayedValue.toFixed(3));
             });
             console.info("Saved shared T0 camera reference:", machinePosition);
           })
