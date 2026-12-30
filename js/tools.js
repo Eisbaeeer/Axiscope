@@ -1152,10 +1152,22 @@ function toolChangeURL(tool, homingOrigin, zOffsetBase, returnOnly = false) {
     const selectCommand = window.axiscopeYudxMode
       ? `AXISCOPE_SELECT_TOOL TOOL=${tool}`
       : `T${tool}`;
-    return printerUrl(printerIp, "/printer/gcode/script?script=") +
+    let url = printerUrl(printerIp, "/printer/gcode/script?script=") +
       "AXISCOPE_BEFORE_PICKUP_GCODE%0A" +
       selectCommand.replace(/ /g, "%20") +
       "%0AAXISCOPE_AFTER_PICKUP_GCODE";
+    if (!window.axiscopeYudxMode) {
+      const x = parseFloat($("#captured-x").find(":first-child").text());
+      const y = parseFloat($("#captured-y").find(":first-child").text());
+      const z = parseFloat($("#captured-z").find(":first-child").text());
+      if ([x, y, z].every(Number.isFinite)) {
+        url += "%0ASAVE_GCODE_STATE%20NAME%3DRESTORE_POS" +
+          "%0AG90%0AG0%20Z" + z.toFixed(3) + "%20F7200" +
+          "%0AG0%20X" + x.toFixed(3) + "%20Y" + y.toFixed(3) + "%20F12000" +
+          "%0ARESTORE_GCODE_STATE%20NAME%3DRESTORE_POS";
+      }
+    }
+    return url;
   }
 
   if (window.axiscopeYudxMode) {
