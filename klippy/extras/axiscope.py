@@ -14,7 +14,7 @@ class Axiscope:
         self.z_pos         = config.getfloat('zswitch_z_pos', None)
         self.lift_z        = config.getfloat('lift_z'       , 1)
         self.move_speed    = config.getint('move_speed'  , 60)
-        self.z_move_speed  = config.getint('z_move_speed', 10)
+        self.z_move_speed  = config.getint('z_move_speed', 120)
         self.samples       = config.getint('samples'     , 10)
 
         self.pin              = config.get('pin'             , None)
@@ -818,15 +818,15 @@ class Axiscope:
         toolhead = self.printer.lookup_object('toolhead')
         toolhead.wait_moves()
 
-        # Camera return: Z first, then Y, then X.
+        # Camera return: Z first, then X, then Y.
         # Use direct machine coordinates without G-code offsets.
         toolhead.manual_move([None, None, target_z], self.z_move_speed)
         toolhead.wait_moves()
 
-        toolhead.manual_move([None, target_y, None], self.move_speed)
+        toolhead.manual_move([target_x, None, None], self.move_speed)
         toolhead.wait_moves()
 
-        toolhead.manual_move([target_x, None, None], self.move_speed)
+        toolhead.manual_move([None, target_y, None], self.move_speed)
         toolhead.wait_moves()
 
         gcmd.respond_info(
