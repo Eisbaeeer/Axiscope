@@ -194,9 +194,9 @@ const nonZeroListItem = ({tool_number, cx_offset, cy_offset, disabled, tc_disabl
 
 
 
-const YUDX_CALIBRATION_STORAGE_KEY = "axiscope.yudx.calibration.v3";
-const YUDX_CALIBRATION_PREVIOUS_STORAGE_KEY = "axiscope.yudx.calibration.v2";
-const YUDX_CALIBRATION_LEGACY_STORAGE_KEY = "axiscope.yudx.calibration.v1";
+const YUDX_CALIBRATION_STORAGE_KEY = "axiscope.yudx.calibration.v4";
+const YUDX_CALIBRATION_PREVIOUS_STORAGE_KEY = "axiscope.yudx.calibration.v3";
+const YUDX_CALIBRATION_LEGACY_STORAGE_KEY = "axiscope.yudx.calibration.v2";
 
 function readYudxCalibrationState() {
   try {
@@ -212,24 +212,32 @@ function readYudxCalibrationState() {
       return current;
     }
 
-    // v1/v2 captured Z while Axiscope displayed the raw machine position.
-    // The T0 camera reference therefore includes the shared YUDX Z baseline
-    // (1.900 mm). Convert it once to the G-code coordinate now used by Axiscope.
+    // Migrate the former shared T0 reference to explicit machine coordinates.
+    // XY were captured with T0's zero XY offset. The fixed YUDX Z baseline is
+    // added once because the old stored Z was a G-code coordinate.
     const previousRaw = localStorage.getItem(YUDX_CALIBRATION_PREVIOUS_STORAGE_KEY)
       || localStorage.getItem(YUDX_CALIBRATION_LEGACY_STORAGE_KEY);
     if (!previousRaw) return null;
     const previous = JSON.parse(previousRaw);
-    const captured = previous && previous.captured && typeof previous.captured === "object"
-      ? { ...previous.captured } : {};
-    const oldZ = Number(captured.z);
-    if (Number.isFinite(oldZ)) captured.z = (oldZ - 1.900).toFixed(3);
-
-    const migrated = {
-      captured: captured,
-      tools: previousRaw === localStorage.getItem(YUDX_CALIBRATION_PREVIOUS_STORAGE_KEY)
-        && previous && previous.tools && typeof previous.tools === "object"
-        ? previous.tools : {}
+    const oldCaptured = previous && previous.captured && typeof previous.captured === "object"
+      ? previous.captured : {};
+    const x = Number(oldCaptured.x);
+    const y = Number(oldCaptured.y);
+    const oldZ = Number(oldCaptured.z);
+    const captured = {
+      x: Number.isFinite(x) ? x.toFixed(3) : "",
+      y: Number.isFinite(y) ? y.toFixed(3) : "",
+      z: Number.isFinite(oldZ) ? (oldZ + 1.900).toFixed(3) : ""
     };
+    const tools = previous && previous.tools && typeof previous.tools === "object"
+      ? previous.tools : {};
+    if (captured.x && captured.y && captured.z) {
+      tools["0"] = tools["0"] || {};
+      tools["0"].camera_position = {
+        x: Number(captured.x), y: Number(captured.y), z: Number(captured.z)
+      };
+    }
+    const migrated = { captured, tools };
     localStorage.setItem(YUDX_CALIBRATION_STORAGE_KEY, JSON.stringify(migrated));
     return migrated;
   } catch (error) {
@@ -255,6 +263,15 @@ function saveYudxCalibrationState() {
     document.querySelectorAll('button[id="toolchange"]').forEach(button => {
       const tool = String(button.getAttribute("data-tool"));
       state.tools[tool] = {};
+      const savedCameraPosition = previousState.tools?.[tool]?.camera_position;
+      if (savedCameraPosition && ["x", "y", "z"].every(axis =>
+          Number.isFinite(Number(savedCameraPosition[axis])))) {
+        state.tools[tool].camera_position = {
+          x: Number(savedCameraPosition.x),
+          y: Number(savedCameraPosition.y),
+          z: Number(savedCameraPosition.z)
+        };
+      }
       ["x", "y"].forEach(axis => {
         const $input = $('input[name="T' + tool + "-" + axis + '-pos"]');
         const $result = $("#T" + tool + "-" + axis + "-new");
@@ -325,6 +342,27 @@ function restoreYudxCalibrationState(toolNumbers) {
 
 
 
+
+function saveYudxToolCameraPosition(tool, machinePosition) {
+  if (!window.axiscopeYudxMode || !Number.isInteger(Number(tool))
+      || !machinePosition || !["x", "y", "z"].every(axis =>
+        Number.isFinite(Number(machinePosition[axis])))) return false;
+  try {
+    const state = readYudxCalibrationState() || { captured: {}, tools: {} };
+    state.tools = state.tools || {};
+    state.tools[String(tool)] = state.tools[String(tool)] || {};
+    state.tools[String(tool)].camera_position = {
+      x: Number(machinePosition.x),
+      y: Number(machinePosition.y),
+      z: Number(machinePosition.z)
+    };
+    localStorage.setItem(YUDX_CALIBRATION_STORAGE_KEY, JSON.stringify(state));
+    return true;
+  } catch (error) {
+    console.warn("Could not save per-tool camera machine position:", error);
+    return false;
+  }
+}
 
 function clearYudxCalibrationToolDrafts() {
   document.querySelectorAll('button[id="toolchange"]').forEach(button => {
@@ -1108,81 +1146,60 @@ function restartKlipperAfterYudxOffsetSave() {
 }
 
 function toolChangeURL(tool, homingOrigin, zOffsetBase, returnOnly = false) {
-  var x_pos = $("#captured-x").find(":first-child").text();
-  var y_pos = $("#captured-y").find(":first-child").text();
-  var z_pos = $("#captured-z").find(":first-child").text();
-
-  x_pos = parseFloat(x_pos);
-  y_pos = parseFloat(y_pos);
-  z_pos = parseFloat(z_pos);
-
-  // The first request performs only the tool change. The active Klipper
-  // origin is queried after TOOL_SELECT, because that is when the target
-  // tool's XY offsets have actually been applied.
+  // The initial request only performs the physical YUDX tool change.
   if (!returnOnly) {
-    var url = printerUrl(printerIp, "/printer/gcode/script?script=AXISCOPE_BEFORE_PICKUP_GCODE");
     const selectCommand = window.axiscopeYudxMode
       ? `AXISCOPE_SELECT_TOOL TOOL=${tool}`
       : `T${tool}`;
-    url = url + "%0A" + selectCommand.replace(/ /g, "%20");
-    url = url + "%0AAXISCOPE_AFTER_PICKUP_GCODE";
-    if (isNaN(x_pos) || isNaN(y_pos) || isNaN(z_pos)) return url;
-
-    // Preserve the original single-request flow for non-YUDX printers.
-    if (!window.axiscopeYudxMode) {
-      url = url + "%0ASAVE_GCODE_STATE NAME=RESTORE_POS";
-      url = url + "%0AG90";
-      url = url + "%0AG0 Z" + z_pos.toFixed(3) + " F7200";
-      url = url + "%0AG0 X" + x_pos.toFixed(3) + " Y" + y_pos.toFixed(3) + " F12000";
-      url = url + "%0ARESTORE_GCODE_STATE NAME=RESTORE_POS";
-    }
-    return url;
+    return printerUrl(printerIp, "/printer/gcode/script?script=") +
+      "AXISCOPE_BEFORE_PICKUP_GCODE%0A" +
+      selectCommand.replace(/ /g, "%20") +
+      "%0AAXISCOPE_AFTER_PICKUP_GCODE";
   }
 
-  if (isNaN(x_pos) || isNaN(y_pos) || isNaN(z_pos)) {
+  if (window.axiscopeYudxMode) {
+    const state = readYudxCalibrationState();
+    const cameraPosition = state?.tools?.[String(tool)]?.camera_position;
+    if (!cameraPosition || !["x", "y", "z"].every(axis =>
+        Number.isFinite(Number(cameraPosition[axis])))) {
+      throw new Error("T" + tool + " has no saved camera machine position. Center the mounted tool and capture its X and Y machine coordinates first.");
+    }
+    if (!Array.isArray(homingOrigin) || homingOrigin.length < 3) {
+      throw new Error("Klipper did not provide the active coordinate origin; camera return was blocked.");
+    }
+    const origin = homingOrigin.slice(0, 3).map(Number);
+    if (origin.some(value => !Number.isFinite(value))) {
+      throw new Error("Klipper returned an invalid active coordinate origin; camera return was blocked.");
+    }
+
+    // Stored values are physical machine coordinates. Convert them to the
+    // currently active G-code coordinate system only at command time.
+    const target = [
+      Number(cameraPosition.x) - origin[0],
+      Number(cameraPosition.y) - origin[1],
+      Number(cameraPosition.z) - origin[2]
+    ];
+    const url = printerUrl(printerIp, "/printer/gcode/script?script=");
+    return url +
+      "SAVE_GCODE_STATE%20NAME%3DRESTORE_POS" +
+      "%0AG90" +
+      "%0AG0%20Z" + target[2].toFixed(3) + "%20F7200" +
+      "%0AG0%20X" + target[0].toFixed(3) + "%20Y" + target[1].toFixed(3) + "%20F12000" +
+      "%0ARESTORE_GCODE_STATE%20NAME%3DRESTORE_POS";
+  }
+
+  const x = parseFloat($("#captured-x").find(":first-child").text());
+  const y = parseFloat($("#captured-y").find(":first-child").text());
+  const z = parseFloat($("#captured-z").find(":first-child").text());
+  if (![x, y, z].every(Number.isFinite)) {
     throw new Error("Camera reference is incomplete; return movement was not started.");
   }
-
-  // The captured T0 reference was recorded with T0's XY offset (zero),
-  // so it is also the required machine-coordinate camera position.
-  // Klipper absolute G0 uses: last_position = gcode_target + base_position.
-  // With a YUDX tool active, base_position equals the active SET_GCODE_OFFSET.
-  // Therefore command: gcode_target = camera_machine_position - homing_origin.
-  // Example T1: 100.880 - (-0.740) = 101.620; Klipper then adds -0.740
-  // and the physical toolhead returns to machine X=100.880.
-  if (window.axiscopeYudxMode) {
-    if (!Array.isArray(homingOrigin) || homingOrigin.length < 3) {
-      throw new Error("Klipper did not provide the active YUDX homing_origin; camera return was blocked.");
-    }
-    const originX = Number(homingOrigin[0]);
-    const originY = Number(homingOrigin[1]);
-    const originZ = Number(homingOrigin[2]);
-    const referenceZBase = Number(zOffsetBase);
-    if (!Number.isFinite(originX) || !Number.isFinite(originY)
-        || !Number.isFinite(originZ) || !Number.isFinite(referenceZBase)) {
-      throw new Error("Klipper did not provide valid active XYZ offsets and the common YUDX Z baseline; camera return was blocked.");
-    }
-    x_pos -= originX;
-    y_pos -= originY;
-    // captured-z is the T0 G-code camera height. Restore the same physical
-    // machine Z while cancelling only the selected tool's Z delta:
-    // target = captured T0 Z + common Z base - active tool Z origin.
-    z_pos += referenceZBase - originZ;
-  }
-
-  x_pos = x_pos.toFixed(3);
-  y_pos = y_pos.toFixed(3);
-  z_pos = z_pos.toFixed(3);
-
-  var url = printerUrl(printerIp, "/printer/gcode/script?script=");
-  url = url + "SAVE_GCODE_STATE%20NAME%3DRESTORE_POS";
-  url = url + "%0AG90";
-  url = url + "%0AG0%20Z" + z_pos + "%20F7200";
-  url = url + "%0AG0%20X" + x_pos + "%20Y" + y_pos + "%20F12000";
-  url = url + "%0ARESTORE_GCODE_STATE%20NAME%3DRESTORE_POS";
-  return url;
+  return printerUrl(printerIp, "/printer/gcode/script?script=") +
+    "SAVE_GCODE_STATE%20NAME%3DRESTORE_POS" +
+    "%0AG90%0AG0%20Z" + z.toFixed(3) + "%20F7200" +
+    "%0AG0%20X" + x.toFixed(3) + "%20Y" + y.toFixed(3) + "%20F12000" +
+    "%0ARESTORE_GCODE_STATE%20NAME%3DRESTORE_POS";
 }
-
 
 function updateCalibrationStatus(axiscope) {
   const $status = $('#axiscope-calibration-status');
