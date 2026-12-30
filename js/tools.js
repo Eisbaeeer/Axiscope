@@ -1147,7 +1147,7 @@ function restartKlipperAfterYudxOffsetSave() {
     });
 }
 
-function toolChangeURL(tool, homingOrigin, zOffsetBase, returnOnly = false) {
+function toolChangeURL(tool, returnOnly = false) {
   // The initial request only performs the physical YUDX tool change.
   if (!returnOnly) {
     const selectCommand = window.axiscopeYudxMode
