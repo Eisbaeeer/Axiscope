@@ -994,50 +994,79 @@ $(document).on("click", "button", function(e) {
             .addClass("disabled");
 
         const tool = $(this).data("tool");
-
-        // Read Klipper's active coordinate origin before building the return
-        // move. YUDX offsets are applied by TOOL_SELECT; compensate them here
-        // so the physical nozzle returns to the shared T0 camera reference.
         const statusUrl = printerUrl(printerIp, "/printer/objects/query?gcode_move");
-        $.get(statusUrl)
-            .done(function(statusData) {
-                const homingOrigin =
-                    statusData.result?.status?.gcode_move?.homing_origin;
-                if (window.axiscopeYudxMode &&
-                    (!Array.isArray(homingOrigin) || homingOrigin.length < 2 ||
-                     !Number.isFinite(Number(homingOrigin[0])) ||
-                     !Number.isFinite(Number(homingOrigin[1])))) {
-                    window.axiscopeToolChangeGeneration =
-                        (window.axiscopeToolChangeGeneration || 0) + 1;
-                    axiscopeToolChangeInProgress = false;
-                    window.axiscopeToolChangeInProgress = false;
-                    getTools("Tool change blocked: Klipper did not return a valid gcode_move.homing_origin. No movement was started.", "danger");
+
+        // First complete the physical tool change. Only then read the active
+        // origin, which now belongs to the newly mounted tool.
+        $.get(toolChangeURL(tool))
+            .done(function() {
+                if (!window.axiscopeYudxMode) {
+                    finishToolChangeSuccess(tool);
                     return;
                 }
 
-                const url = toolChangeURL(tool, homingOrigin || [0, 0, 0]);
-                $.get(url)
-                    .done(function() {
-                        window.axiscopeToolChangeGeneration =
-                            (window.axiscopeToolChangeGeneration || 0) + 1;
-                        axiscopeToolChangeInProgress = false;
-                        window.axiscopeToolChangeInProgress = false;
-                        getTools("Tool T" + tool + " successfully selected and confirmed by Hall sensors.", "success");
+                $.get(statusUrl)
+                    .done(function(statusData) {
+                        const homingOrigin =
+                            statusData.result?.status?.gcode_move?.homing_origin;
+                        if (!Array.isArray(homingOrigin) || homingOrigin.length < 2 ||
+                            !Number.isFinite(Number(homingOrigin[0])) ||
+                            !Number.isFinite(Number(homingOrigin[1]))) {
+                            finishToolChangeBlocked(
+                                "Klipper did not return a valid gcode_move.homing_origin. " +
+                                "The tool is mounted, but the camera return was not started."
+                            );
+                            return;
+                        }
+
+                        let returnUrl;
+                        try {
+                            returnUrl = toolChangeURL(tool, homingOrigin, true);
+                        } catch (error) {
+                            finishToolChangeBlocked(
+                                "The tool is mounted, but camera return was not started: " +
+                                (error.message || String(error))
+                            );
+                            return;
+                        }
+
+                        $.get(returnUrl)
+                            .done(function() { finishToolChangeSuccess(tool); })
+                            .fail(function(xhr) { finishToolChangeFailure(tool, xhr); });
                     })
                     .fail(function(xhr) {
-                        finishToolChangeFailure(tool, xhr);
+                        finishToolChangeBlocked(
+                            "The tool is mounted, but Klipper's active coordinate origin " +
+                            "could not be read. Camera return was not started. " +
+                            formatMoonrakerError(xhr)
+                        );
                     });
             })
             .fail(function(xhr) {
                 finishToolChangeFailure(tool, xhr);
             });
 
+        function finishToolChangeSuccess(toolNumber) {
+            window.axiscopeToolChangeGeneration =
+                (window.axiscopeToolChangeGeneration || 0) + 1;
+            axiscopeToolChangeInProgress = false;
+            window.axiscopeToolChangeInProgress = false;
+            getTools("Tool T" + toolNumber + " successfully selected and returned to camera position.", "success");
+        }
+
+        function finishToolChangeBlocked(message) {
+            window.axiscopeToolChangeGeneration =
+                (window.axiscopeToolChangeGeneration || 0) + 1;
+            axiscopeToolChangeInProgress = false;
+            window.axiscopeToolChangeInProgress = false;
+            getTools(message, "danger");
+        }
+
         function finishToolChangeFailure(toolNumber, xhr) {
             window.axiscopeToolChangeGeneration =
                 (window.axiscopeToolChangeGeneration || 0) + 1;
             axiscopeToolChangeInProgress = false;
             window.axiscopeToolChangeInProgress = false;
-
             const detail = formatMoonrakerError(xhr);
             console.error("Tool change to T" + toolNumber + " failed:", detail);
             const message = "Tool change to T" + toolNumber + " failed: " + detail;
