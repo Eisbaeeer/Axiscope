@@ -393,8 +393,10 @@ function yudxSaveOffsetsButton() {
     '<div class="d-grid gap-2">' +
     '<button type="button" class="btn btn-success" id="save-yudx-offsets-btn" ' +
     'onclick="saveYudxOffsetsToKlipper()" disabled>SAVE MEASURED TOOL OFFSETS TO KLIPPER</button>' +
-    '<div id="yudx-offset-save-status" class="small text-muted text-center" role="status" aria-live="polite">' +
-    'Valid XY pairs and measured Z deltas will be written. Unmeasured axes and tools remain unchanged.' +
+    '<div id="yudx-offset-save-status" class="border border-2 rounded p-3 fw-semibold text-center" ' +
+    'style="font-size:1rem; line-height:1.45; min-height:4.5rem; white-space:pre-line" ' +
+    'role="status" aria-live="assertive">' +
+    'READY TO SAVE\\nMeasured XY pairs and valid Z deltas will be written to Klipper.\\nUnmeasured tools and axes will remain unchanged.' +
     '</div>' +
     '<button type="button" class="btn btn-secondary" id="dock-yudx-tool-btn" ' +
     'onclick="dockYudxToolBeforeRestart()" style="display:none">' +
@@ -838,9 +840,12 @@ async function saveYudxOffsetsToKlipper() {
     }
 
     $status.removeClass("text-muted text-danger").addClass("text-success")
-      .text("Saved and verified " + updates.length + " tool offset(s) in config/" +
-        targetPath + ". Backup: config/" + backupPath +
-        ". Return the mounted tool to its dock before restarting Klipper.");
+      .text("SAVE SUCCESSFUL — FILE READ-BACK VERIFIED\\n" +
+        "Updated " + updates.length + " measured tool offset(s).\\n\\n" +
+        "Values written:\\n" + summary + "\\n\\n" +
+        "Config: config/" + targetPath + "\\n" +
+        "Backup: config/" + backupPath + "\\n\\n" +
+        "Next: dock the mounted tool. Only then restart Klipper.");
     window.axiscopeYudxOffsetsSaved = true;
     window.axiscopeYudxDockVerified = false;
     $("#dock-yudx-tool-btn").show().prop("disabled", false)
@@ -849,7 +854,9 @@ async function saveYudxOffsetsToKlipper() {
   } catch (error) {
     console.error("Failed to save YUDX offsets to Klipper config:", error);
     $status.removeClass("text-muted text-success").addClass("text-danger")
-      .text(error.message || "Saving YUDX offsets failed.");
+      .text("SAVE FAILED — KLIPPER CONFIG WAS NOT CONFIRMED\\n" +
+        (error.message || "Saving YUDX offsets failed.") +
+        "\\n\\nDo not restart Klipper based on this attempt.");
   } finally {
     updateYudxSaveButton();
   }
