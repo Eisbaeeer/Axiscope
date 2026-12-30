@@ -796,6 +796,33 @@ class Axiscope:
         target_x = gcmd.get_float('X')
         target_y = gcmd.get_float('Y')
         target_z = gcmd.get_float('Z')
+        reference_x = gcmd.get_float('REF_X')
+        reference_y = gcmd.get_float('REF_Y')
+        reference_z = gcmd.get_float('REF_Z')
+        reference_origin = (reference_x, reference_y, reference_z)
+        if not all(math.isfinite(value) for value in reference_origin):
+            gcmd.respond_error('T0 camera reference offsets must be finite numbers.')
+            return
+
+        # manual_move() uses toolhead coordinates. Convert the shared T0
+        # camera reference by the active tool's current G-code origin delta.
+        move_status = self.gcode_move.get_status()
+        active_origin = move_status.get('homing_origin')
+        if active_origin is None or len(active_origin) < 3:
+            gcmd.respond_error('Could not read the active tool G-code origin.')
+            return
+        try:
+            active_origin = tuple(float(active_origin[i]) for i in range(3))
+        except (TypeError, ValueError, IndexError):
+            gcmd.respond_error('The active tool G-code origin is invalid.')
+            return
+        if not all(math.isfinite(value) for value in active_origin):
+            gcmd.respond_error('The active tool G-code origin is not finite.')
+            return
+
+        target_x += active_origin[0] - reference_x
+        target_y += active_origin[1] - reference_y
+        target_z += active_origin[2] - reference_z
         target = (target_x, target_y, target_z)
         if not all(math.isfinite(value) for value in target):
             gcmd.respond_error('Camera machine coordinates must be finite numbers.')
