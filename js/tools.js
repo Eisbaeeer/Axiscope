@@ -1112,22 +1112,10 @@ function toolChangeURL(tool) {
     return url;
   }
 
-  // For T0, always use the captured reference position.
-  // For Tn, apply each entered axis position independently. Zero is a
-  // valid coordinate, so only an empty/invalid field means "keep captured".
-  if (String(tool) !== "0") {
-    const toolXValue = $("input[name=T"+tool+"-x-pos]").val();
-    const toolYValue = $("input[name=T"+tool+"-y-pos]").val();
-    const toolX = toolXValue === "" || toolXValue == null ? NaN : Number(toolXValue);
-    const toolY = toolYValue === "" || toolYValue == null ? NaN : Number(toolYValue);
-    // The input fields start at 0.0 as placeholders. Only use a per-tool
-    // coordinate after Axiscope has a valid measured offset for that axis.
-    const toolXValid = $("#T"+tool+"-x-new").attr("data-valid") === "true";
-    const toolYValid = $("#T"+tool+"-y-new").attr("data-valid") === "true";
-
-    if (toolXValid && Number.isFinite(toolX)) x_pos = toolX;
-    if (toolYValid && Number.isFinite(toolY)) y_pos = toolY;
-  }
+  // Always return to the shared T0 camera reference. Per-tool XY
+  // measurements are used only to calculate the YUDX offsets; after
+  // AXISCOPE_SELECT_TOOL applies those offsets, using the measured
+  // coordinates as a second target would apply the correction twice.
   
   // Format positions to 3 decimal places
   x_pos = x_pos.toFixed(3);
