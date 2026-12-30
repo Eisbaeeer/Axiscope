@@ -37,7 +37,7 @@ function updatePage() {
     const axis_max = status.toolhead.axis_maximum;
     const axiscope = status.axiscope;
 
-    updatePositions(positions);
+    updatePositions(positions, gcode_pos);
     updateHoming(homed);
     updateQGL(qgl_done);
     updateMotor(checkActiveStepper(steppers));
@@ -198,21 +198,17 @@ function updateBedMap(axiscope, axis_min, axis_max, gcode_pos) {
     }
 }
 
-function updatePositions(positions){
-  // Use the machine/toolhead position, not gcode_position. The latter
-  // includes the active SET_GCODE_OFFSET and differs between YUDX tools.
-  // Calibration must compare every nozzle in the same machine coordinate
-  // system, independent of the currently selected tool offset.
+function updatePositions(positions, gcode_pos){
+  // YUDX X/Y offsets must be reflected in the displayed coordinates.
+  // Z stays in machine coordinates so camera focus is independent of the
+  // active tool's Z correction.
   if (!positions || positions.length < 3) return;
-  if ($("#pos-x").text() != positions[0].toFixed(3)){
-    $("#pos-x").text(positions[0].toFixed(3));
-  }
-  if ($("#pos-y").text() != positions[1].toFixed(3)){
-    $("#pos-y").text(positions[1].toFixed(3));
-  }
-  if ($("#pos-z").text() != positions[2].toFixed(3)){
-    $("#pos-z").text(positions[2].toFixed(3));
-  }
+  const x = gcode_pos && gcode_pos.length >= 2 ? gcode_pos[0] : positions[0];
+  const y = gcode_pos && gcode_pos.length >= 2 ? gcode_pos[1] : positions[1];
+  const z = positions[2];
+  if ($("#pos-x").text() != x.toFixed(3)) $("#pos-x").text(x.toFixed(3));
+  if ($("#pos-y").text() != y.toFixed(3)) $("#pos-y").text(y.toFixed(3));
+  if ($("#pos-z").text() != z.toFixed(3)) $("#pos-z").text(z.toFixed(3));
 }
 
 function updateHoming(homed) {
