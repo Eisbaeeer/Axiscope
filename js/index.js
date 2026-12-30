@@ -994,36 +994,55 @@ $(document).on("click", "button", function(e) {
             .addClass("disabled");
 
         const tool = $(this).data("tool");
-        const url = toolChangeURL(tool);
-        $.get(url)
-            .done(function() {
-                // The backend reports success only after the Hall sensors
-                // confirm that the requested YUDX tool is mounted.
-                window.axiscopeToolChangeGeneration =
-                    (window.axiscopeToolChangeGeneration || 0) + 1;
-                axiscopeToolChangeInProgress = false;
-                window.axiscopeToolChangeInProgress = false;
-                getTools("Tool T" + tool + " successfully selected and confirmed by Hall sensors.", "success");
+
+        // Read Klipper's active coordinate origin before building the return
+        // move. YUDX offsets are applied by TOOL_SELECT; compensate them here
+        // so the physical nozzle returns to the shared T0 camera reference.
+        const statusUrl = printerUrl(printerIp, "/printer/objects/query?gcode_move");
+        $.get(statusUrl)
+            .done(function(statusData) {
+                const homingOrigin =
+                    statusData.result?.status?.gcode_move?.homing_origin;
+                if (window.axiscopeYudxMode &&
+                    (!Array.isArray(homingOrigin) || homingOrigin.length < 2 ||
+                     !Number.isFinite(Number(homingOrigin[0])) ||
+                     !Number.isFinite(Number(homingOrigin[1])))) {
+                    throw new Error("Klipper did not return a valid gcode_move.homing_origin; tool change was not started.");
+                }
+
+                const url = toolChangeURL(tool, homingOrigin || [0, 0, 0]);
+                $.get(url)
+                    .done(function() {
+                        window.axiscopeToolChangeGeneration =
+                            (window.axiscopeToolChangeGeneration || 0) + 1;
+                        axiscopeToolChangeInProgress = false;
+                        window.axiscopeToolChangeInProgress = false;
+                        getTools("Tool T" + tool + " successfully selected and confirmed by Hall sensors.", "success");
+                    })
+                    .fail(function(xhr) {
+                        finishToolChangeFailure(tool, xhr);
+                    });
             })
             .fail(function(xhr) {
-                window.axiscopeToolChangeGeneration =
-                    (window.axiscopeToolChangeGeneration || 0) + 1;
-                axiscopeToolChangeInProgress = false;
-                window.axiscopeToolChangeInProgress = false;
-
-                const detail = formatMoonrakerError(xhr);
-                console.error("Tool change to T" + tool + " failed:", detail);
-
-                const message = "Tool change to T" + tool + " failed: " + detail;
-                if (window.axiscopeYudxMode) {
-                    // Re-read the Hall sensors before allowing another selection.
-                    // Keep the precise backend failure visible after the refresh.
-                    getTools(message, "danger");
-                } else {
-                    getTools();
-                    window.alert(message);
-                }
+                finishToolChangeFailure(tool, xhr);
             });
+
+        function finishToolChangeFailure(toolNumber, xhr) {
+            window.axiscopeToolChangeGeneration =
+                (window.axiscopeToolChangeGeneration || 0) + 1;
+            axiscopeToolChangeInProgress = false;
+            window.axiscopeToolChangeInProgress = false;
+
+            const detail = formatMoonrakerError(xhr);
+            console.error("Tool change to T" + toolNumber + " failed:", detail);
+            const message = "Tool change to T" + toolNumber + " failed: " + detail;
+            if (window.axiscopeYudxMode) {
+                getTools(message, "danger");
+            } else {
+                getTools();
+                window.alert(message);
+            }
+        }
     }
 });
 
