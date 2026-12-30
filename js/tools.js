@@ -1097,7 +1097,7 @@ function restartKlipperAfterYudxOffsetSave() {
     });
 }
 
-function toolChangeURL(tool, homingOrigin, returnOnly = false) {
+function toolChangeURL(tool, homingOrigin, zOffsetBase, returnOnly = false) {
   var x_pos = $("#captured-x").find(":first-child").text();
   var y_pos = $("#captured-y").find(":first-child").text();
   var z_pos = $("#captured-z").find(":first-child").text();
@@ -1146,11 +1146,18 @@ function toolChangeURL(tool, homingOrigin, returnOnly = false) {
     }
     const originX = Number(homingOrigin[0]);
     const originY = Number(homingOrigin[1]);
-    if (!Number.isFinite(originX) || !Number.isFinite(originY)) {
-      throw new Error("Klipper returned an invalid active YUDX homing_origin; camera return was blocked.");
+    const originZ = Number(homingOrigin[2]);
+    const referenceZBase = Number(zOffsetBase);
+    if (!Number.isFinite(originX) || !Number.isFinite(originY)
+        || !Number.isFinite(originZ) || !Number.isFinite(referenceZBase)) {
+      throw new Error("Klipper did not provide valid active XYZ offsets and the common YUDX Z baseline; camera return was blocked.");
     }
     x_pos -= originX;
     y_pos -= originY;
+    // captured-z is the T0 G-code camera height. Restore the same physical
+    // machine Z while cancelling only the selected tool's Z delta:
+    // target = captured T0 Z + common Z base - active tool Z origin.
+    z_pos += referenceZBase - originZ;
   }
 
   x_pos = x_pos.toFixed(3);
