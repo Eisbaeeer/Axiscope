@@ -1178,28 +1178,16 @@ function toolChangeURL(tool, homingOrigin, zOffsetBase, returnOnly = false) {
         Number.isFinite(Number(cameraPosition[axis])))) {
       throw new Error("T" + tool + " has no saved camera machine position. Center the mounted tool and capture its X and Y machine coordinates first.");
     }
-    if (!Array.isArray(homingOrigin) || homingOrigin.length < 3) {
-      throw new Error("Klipper did not provide the active coordinate origin; camera return was blocked.");
-    }
-    const origin = homingOrigin.slice(0, 3).map(Number);
-    if (origin.some(value => !Number.isFinite(value))) {
-      throw new Error("Klipper returned an invalid active coordinate origin; camera return was blocked.");
-    }
 
-    // Stored values are physical machine coordinates. Convert them to the
-    // currently active G-code coordinate system only at command time.
-    const target = [
-      Number(cameraPosition.x) - origin[0],
-      Number(cameraPosition.y) - origin[1],
-      Number(cameraPosition.z) - origin[2]
-    ];
-    const url = printerUrl(printerIp, "/printer/gcode/script?script=");
-    return url +
-      "SAVE_GCODE_STATE%20NAME%3DRESTORE_POS" +
-      "%0AG90" +
-      "%0AG0%20Z" + target[2].toFixed(3) + "%20F7200" +
-      "%0AG0%20X" + target[0].toFixed(3) + "%20Y" + target[1].toFixed(3) + "%20F12000" +
-      "%0ARESTORE_GCODE_STATE%20NAME%3DRESTORE_POS";
+    // The stored values are physical machine coordinates. Let Klipper's
+    // backend move directly to them; do not convert through homing_origin
+    // or the active tool's print offsets.
+    const command = "AXISCOPE_MOVE_TO_CAMERA TOOL=" + Number(tool) +
+      " X=" + Number(cameraPosition.x).toFixed(3) +
+      " Y=" + Number(cameraPosition.y).toFixed(3) +
+      " Z=" + Number(cameraPosition.z).toFixed(3);
+    return printerUrl(printerIp, "/printer/gcode/script?script=") +
+      encodeURIComponent(command);
   }
 
   const x = parseFloat($("#captured-x").find(":first-child").text());
