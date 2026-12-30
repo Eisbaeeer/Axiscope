@@ -271,7 +271,8 @@ function saveYudxCalibrationState() {
     const state = {
       captured: {},
       tools: {},
-      reference_origin: previousState.reference_origin || null
+      reference_origin: previousState.reference_origin || null,
+      camera_machine_position: previousState.camera_machine_position || null
     };
     ["x", "y"].forEach(axis => {
       const displayedValue = $("#captured-" + axis).find("small").text().trim();
