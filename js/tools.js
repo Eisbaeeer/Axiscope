@@ -1090,7 +1090,7 @@ function restartKlipperAfterYudxOffsetSave() {
     });
 }
 
-function toolChangeURL(tool) {
+function toolChangeURL(tool, homingOrigin = [0, 0, 0]) {
   var x_pos = $("#captured-x").find(":first-child").text();
   var y_pos = $("#captured-y").find(":first-child").text();
   var z_pos = $("#captured-z").find(":first-child").text();
@@ -1117,6 +1117,20 @@ function toolChangeURL(tool) {
   // AXISCOPE_SELECT_TOOL applies those offsets, using the measured
   // coordinates as a second target would apply the correction twice.
   
+  // The captured T0 camera reference is in machine coordinates.
+  // Klipper's active homing_origin shifts G-code coordinates when a YUDX
+  // tool offset is active. Compensate dynamically so every tool returns
+  // to the same physical camera position without duplicating offset tables.
+  if (window.axiscopeYudxMode) {
+    const originX = Number(homingOrigin?.[0] ?? 0);
+    const originY = Number(homingOrigin?.[1] ?? 0);
+    if (!Number.isFinite(originX) || !Number.isFinite(originY)) {
+      throw new Error("Invalid Klipper gcode_move.homing_origin; camera return was not started.");
+    }
+    x_pos -= originX;
+    y_pos -= originY;
+  }
+
   // Format positions to 3 decimal places
   x_pos = x_pos.toFixed(3);
   y_pos = y_pos.toFixed(3);
