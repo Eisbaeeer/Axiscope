@@ -1046,10 +1046,10 @@ $(document).on("click", "button", function(e) {
             .addClass("disabled");
 
         const tool = $(this).data("tool");
-        const statusUrl = printerUrl(printerIp, "/printer/objects/query?gcode_move&axiscope");
+        const statusUrl = printerUrl(printerIp, "/printer/objects/query?axiscope");
 
-        // First complete the physical tool change. Only then read the active
-        // origin, which now belongs to the newly mounted tool.
+        // Complete the physical tool change first, then verify the requested
+        // tool with the Hall sensors before commanding its own camera position.
         $.get(toolChangeURL(tool))
             .done(function() {
                 if (!window.axiscopeYudxMode) {
@@ -1059,20 +1059,19 @@ $(document).on("click", "button", function(e) {
 
                 $.get(statusUrl)
                     .done(function(statusData) {
-                        const status = statusData.result?.status || {};
-                        const homingOrigin = status.gcode_move?.homing_origin;
-                        if (!Array.isArray(homingOrigin) || homingOrigin.length < 3 ||
-                            !homingOrigin.slice(0, 3).every(value => Number.isFinite(Number(value)))) {
+                        const axiscope = statusData.result?.status?.axiscope || {};
+                        if (axiscope.yudx_tool_state !== "mounted" ||
+                            Number(axiscope.active_tool_number ?? -1) !== Number(tool)) {
                             finishToolChangeBlocked(
-                                "Klipper did not return a valid gcode_move.homing_origin. " +
-                                "The tool is mounted, but the camera return was not started."
+                                "The physical tool change completed, but Hall sensors do not confirm T" +
+                                tool + ". Camera return was not started."
                             );
                             return;
                         }
 
                         let returnUrl;
                         try {
-                            returnUrl = toolChangeURL(tool, homingOrigin, null, true);
+                            returnUrl = toolChangeURL(tool, null, null, true);
                         } catch (error) {
                             finishToolChangeBlocked(
                                 "The tool is mounted, but camera return was not started: " +
@@ -1087,9 +1086,8 @@ $(document).on("click", "button", function(e) {
                     })
                     .fail(function(xhr) {
                         finishToolChangeBlocked(
-                            "The tool is mounted, but Klipper's active coordinate origin " +
-                            "could not be read. Camera return was not started. " +
-                            formatMoonrakerError(xhr)
+                            "The tool is mounted, but its Hall-sensor state could not be verified. " +
+                            "Camera return was not started. " + formatMoonrakerError(xhr)
                         );
                     });
             })
