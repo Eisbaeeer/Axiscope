@@ -1133,20 +1133,9 @@ function toolChangeURL(tool, homingOrigin, returnOnly = false) {
     throw new Error("Camera reference is incomplete; return movement was not started.");
   }
 
-  // The captured T0 camera reference is a machine-coordinate position.
-  // Convert it to the active tool's G-code coordinates. Klipper maps a
-  // commanded G-code position to machine coordinates by adding the active
-  // homing_origin, so target_gcode = camera_machine - homing_origin.
-  if (window.axiscopeYudxMode) {
-    const originX = Number(homingOrigin?.[0]);
-    const originY = Number(homingOrigin?.[1]);
-    if (!Number.isFinite(originX) || !Number.isFinite(originY)) {
-      throw new Error("Invalid Klipper gcode_move.homing_origin; camera return was not started.");
-    }
-    x_pos -= originX;
-    y_pos -= originY;
-  }
-
+  // Keep the captured camera reference in G-code coordinates. Klipper's
+  // active SET_GCODE_OFFSET must remain in effect for the return move so
+  // each mounted tool reaches the same physical camera reference.
   x_pos = x_pos.toFixed(3);
   y_pos = y_pos.toFixed(3);
   z_pos = z_pos.toFixed(3);
