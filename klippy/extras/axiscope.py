@@ -801,6 +801,20 @@ class Axiscope:
             gcmd.respond_error('Camera machine coordinates must be finite numbers.')
             return
 
+        # Reject invalid saved positions before scheduling any movement.
+        # These limits match the printer's configured X/Y/Z travel ranges.
+        axis_limits = (
+            ('X', target_x, 0.0, 350.0),
+            ('Y', target_y, 0.0, 350.0),
+            ('Z', target_z, -5.0, 315.0),
+        )
+        for axis, value, minimum, maximum in axis_limits:
+            if value < minimum or value > maximum:
+                gcmd.respond_error(
+                    'Camera %s position %.3f is outside the configured range %.3f to %.3f.'
+                    % (axis, value, minimum, maximum))
+                return
+
         toolhead = self.printer.lookup_object('toolhead')
         toolhead.wait_moves()
         current_pos = list(toolhead.get_position())
