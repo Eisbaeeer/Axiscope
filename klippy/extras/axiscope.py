@@ -120,6 +120,7 @@ class Axiscope:
         self.gcode.register_command('AXISCOPE_SAVE_TOOL_OFFSET',          self.cmd_AXISCOPE_SAVE_TOOL_OFFSET,          desc=self.cmd_AXISCOPE_SAVE_TOOL_OFFSET_help)
         self.gcode.register_command('AXISCOPE_SAVE_MULTIPLE_TOOL_OFFSETS', self.cmd_AXISCOPE_SAVE_MULTIPLE_TOOL_OFFSETS, desc=self.cmd_AXISCOPE_SAVE_MULTIPLE_TOOL_OFFSETS_help)
         self.gcode.register_command('AXISCOPE_SET_ENDSTOP_POSITION', self.cmd_AXISCOPE_SET_ENDSTOP_POSITION, desc=self.cmd_AXISCOPE_SET_ENDSTOP_POSITION_help)
+        self.gcode.register_command('AXISCOPE_MOVE_TO_CAMERA', self.cmd_AXISCOPE_MOVE_TO_CAMERA, desc=self.cmd_AXISCOPE_MOVE_TO_CAMERA_help)
         self.gcode.register_command('AXISCOPE_SET_LED', self.cmd_AXISCOPE_SET_LED, desc=self.cmd_AXISCOPE_SET_LED_help)
 
     def handle_connect(self):
@@ -770,6 +771,58 @@ class Axiscope:
 
         else:
             gcmd.respond_info("Axiscope needs a valid config location (config_file_path) to save tool offsets.")
+
+    cmd_AXISCOPE_MOVE_TO_CAMERA_help = "Move to a tool's saved camera position in machine coordinates"
+
+    def cmd_AXISCOPE_MOVE_TO_CAMERA(self, gcmd):
+        """Move directly to the saved physical camera coordinates supplied by Axiscope UI."""
+        if not self.yudx_mode:
+            gcmd.respond_error('AXISCOPE_MOVE_TO_CAMERA is only available in YUDX mode.')
+            return
+        if not self.is_homed():
+            gcmd.respond_error('XYZ must be homed before returning to a camera position.')
+            return
+        if not self._require_valid_yudx_state(gcmd, require_mounted=True):
+            return
+
+        requested_tool = gcmd.get_int('TOOL')
+        active_tool = self.get_active_tool_number()
+        if requested_tool not in self.yudx_tool_numbers or active_tool != requested_tool:
+            gcmd.respond_error(
+                'Camera return blocked: requested T%s, but Hall sensors confirm T%s.'
+                % (requested_tool, active_tool))
+            return
+
+        target_x = gcmd.get_float('X')
+        target_y = gcmd.get_float('Y')
+        target_z = gcmd.get_float('Z')
+        target = (target_x, target_y, target_z)
+        if not all(math.isfinite(value) for value in target):
+            gcmd.respond_error('Camera machine coordinates must be finite numbers.')
+            return
+
+        toolhead = self.printer.lookup_object('toolhead')
+        toolhead.wait_moves()
+        current_pos = list(toolhead.get_position())
+
+        # These values are already in Klipper's machine/config coordinate
+        # system. Use manual_move directly; do not translate through the
+        # active G-code origin or any per-tool print offsets.
+        safe_z = max(current_pos[2], target_z)
+        if current_pos[2] < safe_z - 0.001:
+            toolhead.manual_move([None, None, safe_z], self.z_move_speed)
+            toolhead.wait_moves()
+
+        toolhead.manual_move([target_x, target_y, None], self.move_speed)
+        toolhead.wait_moves()
+
+        if safe_z > target_z + 0.001:
+            toolhead.manual_move([None, None, target_z], self.z_move_speed)
+            toolhead.wait_moves()
+
+        gcmd.respond_info(
+            'Returned T%s to camera machine position X=%.3f Y=%.3f Z=%.3f.'
+            % (requested_tool, target_x, target_y, target_z))
 
     cmd_AXISCOPE_SET_ENDSTOP_POSITION_help = "Set kinematic position for X, Y, and/or Z axes"
     
