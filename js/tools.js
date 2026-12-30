@@ -1133,9 +1133,26 @@ function toolChangeURL(tool, homingOrigin, returnOnly = false) {
     throw new Error("Camera reference is incomplete; return movement was not started.");
   }
 
-  // Keep the captured camera reference in G-code coordinates. Klipper's
-  // active SET_GCODE_OFFSET must remain in effect for the return move so
-  // each mounted tool reaches the same physical camera reference.
+  // The captured T0 reference was recorded with T0's XY offset (zero),
+  // so it is also the required machine-coordinate camera position.
+  // Klipper absolute G0 uses: last_position = gcode_target + base_position.
+  // With a YUDX tool active, base_position equals the active SET_GCODE_OFFSET.
+  // Therefore command: gcode_target = camera_machine_position - homing_origin.
+  // Example T1: 100.880 - (-0.740) = 101.620; Klipper then adds -0.740
+  // and the physical toolhead returns to machine X=100.880.
+  if (window.axiscopeYudxMode) {
+    if (!Array.isArray(homingOrigin) || homingOrigin.length < 2) {
+      throw new Error("Klipper did not provide the active YUDX homing_origin; camera return was blocked.");
+    }
+    const originX = Number(homingOrigin[0]);
+    const originY = Number(homingOrigin[1]);
+    if (!Number.isFinite(originX) || !Number.isFinite(originY)) {
+      throw new Error("Klipper returned an invalid active YUDX homing_origin; camera return was blocked.");
+    }
+    x_pos -= originX;
+    y_pos -= originY;
+  }
+
   x_pos = x_pos.toFixed(3);
   y_pos = y_pos.toFixed(3);
   z_pos = z_pos.toFixed(3);
