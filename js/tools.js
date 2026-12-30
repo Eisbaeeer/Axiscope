@@ -268,7 +268,11 @@ function saveYudxCalibrationState() {
   if (!window.axiscopeYudxMode) return;
   try {
     const previousState = readYudxCalibrationState() || {};
-    const state = { captured: {}, tools: {} };
+    const state = {
+      captured: {},
+      tools: {},
+      reference_origin: previousState.reference_origin || null
+    };
     ["x", "y"].forEach(axis => {
       const displayedValue = $("#captured-" + axis).find("small").text().trim();
       // Never replace a valid saved T0 reference with an empty value during
@@ -364,23 +368,27 @@ function restoreYudxCalibrationState(toolNumbers) {
 
 
 
-function saveYudxToolCameraPosition(tool, machinePosition) {
-  if (!window.axiscopeYudxMode || !Number.isInteger(Number(tool))
-      || !machinePosition || !["x", "y", "z"].every(axis =>
-        Number.isFinite(Number(machinePosition[axis])))) return false;
+function saveYudxCameraReference(machinePosition, referenceOrigin) {
+  if (!window.axiscopeYudxMode || !machinePosition || !referenceOrigin ||
+      !["x", "y", "z"].every(axis =>
+        Number.isFinite(Number(machinePosition[axis])) &&
+        Number.isFinite(Number(referenceOrigin[axis])))) return false;
   try {
     const state = readYudxCalibrationState() || { captured: {}, tools: {} };
-    state.tools = state.tools || {};
-    state.tools[String(tool)] = state.tools[String(tool)] || {};
-    state.tools[String(tool)].camera_position = {
-      x: Number(machinePosition.x),
-      y: Number(machinePosition.y),
-      z: Number(machinePosition.z)
+    state.captured = {
+      x: Number(machinePosition.x).toFixed(3),
+      y: Number(machinePosition.y).toFixed(3),
+      z: Number(machinePosition.z).toFixed(3)
+    };
+    state.reference_origin = {
+      x: Number(referenceOrigin.x),
+      y: Number(referenceOrigin.y),
+      z: Number(referenceOrigin.z)
     };
     localStorage.setItem(YUDX_CALIBRATION_STORAGE_KEY, JSON.stringify(state));
     return true;
   } catch (error) {
-    console.warn("Could not save per-tool camera machine position:", error);
+    console.warn("Could not save shared T0 camera reference:", error);
     return false;
   }
 }
@@ -1192,19 +1200,22 @@ function toolChangeURL(tool, returnOnly = false) {
 
   if (window.axiscopeYudxMode) {
     const state = readYudxCalibrationState();
-    const cameraPosition = state?.tools?.[String(tool)]?.camera_position;
-    if (!cameraPosition || !["x", "y", "z"].every(axis =>
-        Number.isFinite(Number(cameraPosition[axis])))) {
-      throw new Error("T" + tool + " has no saved camera machine position. Center the mounted tool and capture its X and Y machine coordinates first.");
+    const cameraPosition = state?.captured;
+    const referenceOrigin = state?.reference_origin;
+    if (!cameraPosition || !referenceOrigin ||
+        !["x", "y", "z"].every(axis =>
+          Number.isFinite(Number(cameraPosition[axis])) &&
+          Number.isFinite(Number(referenceOrigin[axis])))) {
+      throw new Error("The shared T0 camera reference is incomplete. Capture the camera position with T0 mounted first.");
     }
 
-    // The stored values are physical machine coordinates. Let Klipper's
-    // backend move directly to them; do not convert through homing_origin
-    // or the active tool's print offsets.
     const command = "AXISCOPE_MOVE_TO_CAMERA TOOL=" + Number(tool) +
       " X=" + Number(cameraPosition.x).toFixed(3) +
       " Y=" + Number(cameraPosition.y).toFixed(3) +
-      " Z=" + Number(cameraPosition.z).toFixed(3);
+      " Z=" + Number(cameraPosition.z).toFixed(3) +
+      " REF_X=" + Number(referenceOrigin.x).toFixed(3) +
+      " REF_Y=" + Number(referenceOrigin.y).toFixed(3) +
+      " REF_Z=" + Number(referenceOrigin.z).toFixed(3);
     return printerUrl(printerIp, "/printer/gcode/script?script=") +
       encodeURIComponent(command);
   }
