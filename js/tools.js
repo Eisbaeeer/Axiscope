@@ -194,24 +194,35 @@ const nonZeroListItem = ({tool_number, cx_offset, cy_offset, disabled, tc_disabl
 
 
 
-const YUDX_CALIBRATION_STORAGE_KEY = "axiscope.yudx.calibration.v2";
+const YUDX_CALIBRATION_STORAGE_KEY = "axiscope.yudx.calibration.v3";
+const YUDX_CALIBRATION_PREVIOUS_STORAGE_KEY = "axiscope.yudx.calibration.v2";
 const YUDX_CALIBRATION_LEGACY_STORAGE_KEY = "axiscope.yudx.calibration.v1";
 
 function readYudxCalibrationState() {
   try {
-    const raw = localStorage.getItem(YUDX_CALIBRATION_STORAGE_KEY);
-    if (raw) return JSON.parse(raw);
+    const currentRaw = localStorage.getItem(YUDX_CALIBRATION_STORAGE_KEY);
+    if (currentRaw) return JSON.parse(currentRaw);
 
-    // Keep the captured T0 reference, but discard legacy tool drafts. Those
-    // drafts may have been measured against a different camera position.
-    const legacyRaw = localStorage.getItem(YUDX_CALIBRATION_LEGACY_STORAGE_KEY);
-    if (!legacyRaw) return null;
-    const legacy = JSON.parse(legacyRaw);
-    return {
-      captured: legacy && legacy.captured && typeof legacy.captured === "object"
-        ? legacy.captured : {},
-      tools: {}
+    // v1/v2 captured Z while Axiscope displayed the raw machine position.
+    // The T0 camera reference therefore includes the shared YUDX Z baseline
+    // (1.900 mm). Convert it once to the G-code coordinate now used by Axiscope.
+    const previousRaw = localStorage.getItem(YUDX_CALIBRATION_PREVIOUS_STORAGE_KEY)
+      || localStorage.getItem(YUDX_CALIBRATION_LEGACY_STORAGE_KEY);
+    if (!previousRaw) return null;
+    const previous = JSON.parse(previousRaw);
+    const captured = previous && previous.captured && typeof previous.captured === "object"
+      ? { ...previous.captured } : {};
+    const oldZ = Number(captured.z);
+    if (Number.isFinite(oldZ)) captured.z = (oldZ - 1.900).toFixed(3);
+
+    const migrated = {
+      captured: captured,
+      tools: previousRaw === localStorage.getItem(YUDX_CALIBRATION_PREVIOUS_STORAGE_KEY)
+        && previous && previous.tools && typeof previous.tools === "object"
+        ? previous.tools : {}
     };
+    localStorage.setItem(YUDX_CALIBRATION_STORAGE_KEY, JSON.stringify(migrated));
+    return migrated;
   } catch (error) {
     console.warn("Could not read saved YUDX calibration:", error);
     return null;
