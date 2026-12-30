@@ -199,13 +199,14 @@ function updateBedMap(axiscope, axis_min, axis_max, gcode_pos) {
 }
 
 function updatePositions(positions, gcode_pos){
-  // YUDX X/Y offsets must be reflected in the displayed coordinates.
-  // Z stays in machine coordinates so camera focus is independent of the
-  // active tool's Z correction.
+  // Display all axes in Klipper G-code coordinates. In YUDX mode this
+  // includes the active tool offsets, matching Mainsail's coordinate fields.
+  // In particular, the captured camera Z must remain the displayed G-code Z
+  // (e.g. 9.800), not the raw machine position (e.g. 11.436).
   if (!positions || positions.length < 3) return;
-  const x = gcode_pos && gcode_pos.length >= 2 ? gcode_pos[0] : positions[0];
-  const y = gcode_pos && gcode_pos.length >= 2 ? gcode_pos[1] : positions[1];
-  const z = positions[2];
+  const x = gcode_pos && gcode_pos.length >= 3 ? gcode_pos[0] : positions[0];
+  const y = gcode_pos && gcode_pos.length >= 3 ? gcode_pos[1] : positions[1];
+  const z = gcode_pos && gcode_pos.length >= 3 ? gcode_pos[2] : positions[2];
   if ($("#pos-x").text() != x.toFixed(3)) $("#pos-x").text(x.toFixed(3));
   if ($("#pos-y").text() != y.toFixed(3)) $("#pos-y").text(y.toFixed(3));
   if ($("#pos-z").text() != z.toFixed(3)) $("#pos-z").text(z.toFixed(3));
