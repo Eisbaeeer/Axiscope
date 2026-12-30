@@ -964,11 +964,14 @@ $(document).on("click", "button", function(e) {
     } else if ($(this).is("#capture-pos")) {
         const x_pos = parseFloat($("#pos-x").text()).toFixed(3);
         const y_pos = parseFloat($("#pos-y").text()).toFixed(3);
-        const z_pos = parseFloat($("#pos-z").text()).toFixed(3);
+        // The camera is fixed-mounted and its focus plane is a fixed machine
+        // reference. Capture may update XY, but must never learn Z from the
+        // currently active tool's G-code coordinate system.
+        const z_pos = "5.800";
 
         const previousCapture = (readYudxCalibrationState() || {}).captured || {};
         const nextCapture = { x: x_pos, y: y_pos, z: z_pos };
-        const referenceChanged = ["x", "y", "z"].some(axis => {
+        const referenceChanged = ["x", "y"].some(axis => {
             const previous = Number(previousCapture[axis]);
             const next = Number(nextCapture[axis]);
             return Number.isFinite(previous) && Number.isFinite(next)
