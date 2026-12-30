@@ -1110,6 +1110,15 @@ function toolChangeURL(tool, homingOrigin, returnOnly = false) {
     url = url + "%0A" + selectCommand.replace(/ /g, "%20");
     url = url + "%0AAXISCOPE_AFTER_PICKUP_GCODE";
     if (isNaN(x_pos) || isNaN(y_pos) || isNaN(z_pos)) return url;
+
+    // Preserve the original single-request flow for non-YUDX printers.
+    if (!window.axiscopeYudxMode) {
+      url = url + "%0ASAVE_GCODE_STATE NAME=RESTORE_POS";
+      url = url + "%0AG90";
+      url = url + "%0AG0 Z" + z_pos.toFixed(3) + " F7200";
+      url = url + "%0AG0 X" + x_pos.toFixed(3) + " Y" + y_pos.toFixed(3) + " F12000";
+      url = url + "%0ARESTORE_GCODE_STATE NAME=RESTORE_POS";
+    }
     return url;
   }
 
