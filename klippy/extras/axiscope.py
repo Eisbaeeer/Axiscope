@@ -817,22 +817,17 @@ class Axiscope:
 
         toolhead = self.printer.lookup_object('toolhead')
         toolhead.wait_moves()
-        current_pos = list(toolhead.get_position())
 
-        # These values are already in Klipper's machine/config coordinate
-        # system. Use manual_move directly; do not translate through the
-        # active G-code origin or any per-tool print offsets.
-        safe_z = max(current_pos[2], target_z)
-        if current_pos[2] < safe_z - 0.001:
-            toolhead.manual_move([None, None, safe_z], self.z_move_speed)
-            toolhead.wait_moves()
-
-        toolhead.manual_move([target_x, target_y, None], self.move_speed)
+        # Camera return: Z first, then Y, then X.
+        # Use direct machine coordinates without G-code offsets.
+        toolhead.manual_move([None, None, target_z], self.z_move_speed)
         toolhead.wait_moves()
 
-        if safe_z > target_z + 0.001:
-            toolhead.manual_move([None, None, target_z], self.z_move_speed)
-            toolhead.wait_moves()
+        toolhead.manual_move([None, target_y, None], self.move_speed)
+        toolhead.wait_moves()
+
+        toolhead.manual_move([target_x, None, None], self.move_speed)
+        toolhead.wait_moves()
 
         gcmd.respond_info(
             'Returned T%s to camera machine position X=%.3f Y=%.3f Z=%.3f.'
