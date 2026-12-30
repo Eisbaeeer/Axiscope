@@ -479,7 +479,6 @@ class Axiscope:
 
 
         toolhead.move(start_pos, self.z_move_speed)
-        toolhead.set_position(start_pos)
         toolhead.wait_moves()
 
         return
