@@ -1090,40 +1090,38 @@ function restartKlipperAfterYudxOffsetSave() {
     });
 }
 
-function toolChangeURL(tool, homingOrigin = [0, 0, 0]) {
+function toolChangeURL(tool, homingOrigin, returnOnly = false) {
   var x_pos = $("#captured-x").find(":first-child").text();
   var y_pos = $("#captured-y").find(":first-child").text();
   var z_pos = $("#captured-z").find(":first-child").text();
 
-  // Convert to numbers and validate
   x_pos = parseFloat(x_pos);
   y_pos = parseFloat(y_pos);
   z_pos = parseFloat(z_pos);
 
-  // Check if we have valid numbers for all positions
-  if (isNaN(x_pos) || isNaN(y_pos) || isNaN(z_pos)) {
-    // Even without positions, we still need the proper macro sequence
+  // The first request performs only the tool change. The active Klipper
+  // origin is queried after TOOL_SELECT, because that is when the target
+  // tool's XY offsets have actually been applied.
+  if (!returnOnly) {
     var url = printerUrl(printerIp, "/printer/gcode/script?script=AXISCOPE_BEFORE_PICKUP_GCODE");
     const selectCommand = window.axiscopeYudxMode
       ? `AXISCOPE_SELECT_TOOL TOOL=${tool}`
       : `T${tool}`;
     url = url + "%0A" + selectCommand.replace(/ /g, "%20");
     url = url + "%0AAXISCOPE_AFTER_PICKUP_GCODE";
+    if (isNaN(x_pos) || isNaN(y_pos) || isNaN(z_pos)) return url;
     return url;
   }
 
-  // Always return to the shared T0 camera reference. Per-tool XY
-  // measurements are used only to calculate the YUDX offsets; after
-  // AXISCOPE_SELECT_TOOL applies those offsets, using the measured
-  // coordinates as a second target would apply the correction twice.
-  
-  // The captured T0 camera reference is in machine coordinates.
-  // Klipper's active homing_origin shifts G-code coordinates when a YUDX
-  // tool offset is active. Compensate dynamically so every tool returns
-  // to the same physical camera position without duplicating offset tables.
+  if (isNaN(x_pos) || isNaN(y_pos) || isNaN(z_pos)) {
+    throw new Error("Camera reference is incomplete; return movement was not started.");
+  }
+
+  // The captured T0 camera reference is in machine coordinates. Convert it
+  // to the active tool's G-code coordinates using the post-selection origin.
   if (window.axiscopeYudxMode) {
-    const originX = Number(homingOrigin?.[0] ?? 0);
-    const originY = Number(homingOrigin?.[1] ?? 0);
+    const originX = Number(homingOrigin?.[0]);
+    const originY = Number(homingOrigin?.[1]);
     if (!Number.isFinite(originX) || !Number.isFinite(originY)) {
       throw new Error("Invalid Klipper gcode_move.homing_origin; camera return was not started.");
     }
@@ -1131,30 +1129,16 @@ function toolChangeURL(tool, homingOrigin = [0, 0, 0]) {
     y_pos -= originY;
   }
 
-  // Format positions to 3 decimal places
   x_pos = x_pos.toFixed(3);
   y_pos = y_pos.toFixed(3);
   z_pos = z_pos.toFixed(3);
 
-  // Start with AXISCOPE_BEFORE_PICKUP_GCODE macro
-  var url = printerUrl(printerIp, "/printer/gcode/script?script=AXISCOPE_BEFORE_PICKUP_GCODE");
-  
-  // Perform the tool change
-  const selectCommand = window.axiscopeYudxMode
-      ? `AXISCOPE_SELECT_TOOL TOOL=${tool}`
-      : `T${tool}`;
-    url = url + "%0A" + selectCommand.replace(/ /g, "%20");
-  
-  // Run AXISCOPE_AFTER_PICKUP_GCODE macro
-  url = url + "%0AAXISCOPE_AFTER_PICKUP_GCODE";
-  
-  // Add the movement commands
-  url = url + "%0ASAVE_GCODE_STATE NAME=RESTORE_POS";
+  var url = printerUrl(printerIp, "/printer/gcode/script?script=");
+  url = url + "SAVE_GCODE_STATE%20NAME%3DRESTORE_POS";
   url = url + "%0AG90";
-  url = url + "%0AG0 Z" + z_pos + " F7200";
-  url = url + "%0AG0 X" + x_pos + " Y" + y_pos + " F12000";
-  url = url + "%0ARESTORE_GCODE_STATE NAME=RESTORE_POS";
-
+  url = url + "%0AG0%20Z" + z_pos + "%20F7200";
+  url = url + "%0AG0%20X" + x_pos + "%20Y" + y_pos + "%20F12000";
+  url = url + "%0ARESTORE_GCODE_STATE%20NAME%3DRESTORE_POS";
   return url;
 }
 
