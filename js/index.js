@@ -1071,7 +1071,7 @@ $(document).on("click", "button", function(e) {
 
                         let returnUrl;
                         try {
-                            returnUrl = toolChangeURL(tool, null, null, true);
+                            returnUrl = toolChangeURL(tool, true);
                         } catch (error) {
                             finishToolChangeBlocked(
                                 "The tool is mounted, but camera return was not started: " +
