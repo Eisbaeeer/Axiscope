@@ -205,10 +205,8 @@ function readYudxCalibrationState() {
       const current = JSON.parse(currentRaw);
       current.captured = current.captured && typeof current.captured === "object"
         ? current.captured : {};
-      // Camera focus is mechanically fixed at Z=5.800 mm. Normalize older
-      // stored captures so a previous tool-dependent Z cannot affect returns.
-      current.captured.z = "5.800";
-      localStorage.setItem(YUDX_CALIBRATION_STORAGE_KEY, JSON.stringify(current));
+      current.tools = current.tools && typeof current.tools === "object"
+        ? current.tools : {};
       return current;
     }
 
@@ -259,7 +257,10 @@ function saveYudxCalibrationState() {
         ? displayedValue
         : (previousState.captured?.[axis] || "");
     });
-    state.captured.z = "5.800";
+    const displayedZ = $("#captured-z").find("small").text().trim();
+    state.captured.z = displayedZ !== ""
+      ? displayedZ
+      : (previousState.captured?.z || "");
     document.querySelectorAll('button[id="toolchange"]').forEach(button => {
       const tool = String(button.getAttribute("data-tool"));
       state.tools[tool] = {};
