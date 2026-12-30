@@ -396,7 +396,7 @@ function yudxSaveOffsetsButton() {
     '<div id="yudx-offset-save-status" class="border border-2 rounded p-3 fw-semibold text-center" ' +
     'style="font-size:1rem; line-height:1.45; min-height:4.5rem; white-space:pre-line" ' +
     'role="status" aria-live="assertive">' +
-    'READY TO SAVE\\nMeasured XY pairs and valid Z deltas will be written to Klipper.\\nUnmeasured tools and axes will remain unchanged.' +
+    'READY TO SAVE\nMeasured XY pairs and valid Z deltas will be written to Klipper.\nUnmeasured tools and axes will remain unchanged.' +
     '</div>' +
     '<button type="button" class="btn btn-secondary" id="dock-yudx-tool-btn" ' +
     'onclick="dockYudxToolBeforeRestart()" style="display:none">' +
@@ -840,11 +840,11 @@ async function saveYudxOffsetsToKlipper() {
     }
 
     $status.removeClass("text-muted text-danger").addClass("text-success")
-      .text("SAVE SUCCESSFUL — FILE READ-BACK VERIFIED\\n" +
-        "Updated " + updates.length + " measured tool offset(s).\\n\\n" +
-        "Values written:\\n" + summary + "\\n\\n" +
-        "Config: config/" + targetPath + "\\n" +
-        "Backup: config/" + backupPath + "\\n\\n" +
+      .text("SAVE SUCCESSFUL — FILE READ-BACK VERIFIED\n" +
+        "Updated " + updates.length + " measured tool offset(s).\n\n" +
+        "Values written:\n" + summary + "\n\n" +
+        "Config: config/" + targetPath + "\n" +
+        "Backup: config/" + backupPath + "\n\n" +
         "Next: dock the mounted tool. Only then restart Klipper.");
     window.axiscopeYudxOffsetsSaved = true;
     window.axiscopeYudxDockVerified = false;
