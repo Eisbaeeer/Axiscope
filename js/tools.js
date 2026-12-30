@@ -18,9 +18,8 @@ const zeroListItem = ({tool_number, disabled, tc_disabled}) => `
       <div class="col-6" >
         <button 
           type="button" 
-          class="btn btn-sm btn-secondary fs-6 border text-center h-100 w-100 ps-5 pe-5 ${disabled}" 
-          style="padding-bottom:5px; padding-top:5px;" 
-          class="btn btn-sm btn-secondary fs-6 border text-center h-100 w-100 ps-5 pe-5 capture-camera-position"
+          class="btn btn-sm btn-secondary fs-6 border text-center h-100 w-100 ps-5 pe-5 ${disabled} capture-camera-position" 
+          style="padding-bottom:5px; padding-top:5px;"
           data-tool="${tool_number}"
           >
             CAPTURE <br/> CURRENT <br/> POSITION
