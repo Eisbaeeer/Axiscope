@@ -375,10 +375,17 @@ function saveYudxCameraReference(machinePosition, referenceOrigin) {
         Number.isFinite(Number(referenceOrigin[axis])))) return false;
   try {
     const state = readYudxCalibrationState() || { captured: {}, tools: {} };
+    state.camera_machine_position = {
+      x: Number(machinePosition.x),
+      y: Number(machinePosition.y),
+      z: Number(machinePosition.z)
+    };
+    // UI/calibration coordinates are G-code coordinates; retain the physical
+    // machine position separately for the backend's direct manual_move().
     state.captured = {
-      x: Number(machinePosition.x).toFixed(3),
-      y: Number(machinePosition.y).toFixed(3),
-      z: Number(machinePosition.z).toFixed(3)
+      x: (Number(machinePosition.x) - Number(referenceOrigin.x)).toFixed(3),
+      y: (Number(machinePosition.y) - Number(referenceOrigin.y)).toFixed(3),
+      z: (Number(machinePosition.z) - Number(referenceOrigin.z)).toFixed(3)
     };
     state.reference_origin = {
       x: Number(referenceOrigin.x),
@@ -1200,7 +1207,7 @@ function toolChangeURL(tool, returnOnly = false) {
 
   if (window.axiscopeYudxMode) {
     const state = readYudxCalibrationState();
-    const cameraPosition = state?.captured;
+    const cameraPosition = state?.camera_machine_position;
     const referenceOrigin = state?.reference_origin;
     if (!cameraPosition || !referenceOrigin ||
         !["x", "y", "z"].every(axis =>
