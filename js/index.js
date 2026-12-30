@@ -1007,7 +1007,12 @@ $(document).on("click", "button", function(e) {
                     (!Array.isArray(homingOrigin) || homingOrigin.length < 2 ||
                      !Number.isFinite(Number(homingOrigin[0])) ||
                      !Number.isFinite(Number(homingOrigin[1])))) {
-                    throw new Error("Klipper did not return a valid gcode_move.homing_origin; tool change was not started.");
+                    window.axiscopeToolChangeGeneration =
+                        (window.axiscopeToolChangeGeneration || 0) + 1;
+                    axiscopeToolChangeInProgress = false;
+                    window.axiscopeToolChangeInProgress = false;
+                    getTools("Tool change blocked: Klipper did not return a valid gcode_move.homing_origin. No movement was started.", "danger");
+                    return;
                 }
 
                 const url = toolChangeURL(tool, homingOrigin || [0, 0, 0]);
