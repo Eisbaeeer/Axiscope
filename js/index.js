@@ -1061,12 +1061,8 @@ $(document).on("click", "button", function(e) {
                     .done(function(statusData) {
                         const status = statusData.result?.status || {};
                         const homingOrigin = status.gcode_move?.homing_origin;
-                        const zOffsetBase = status.axiscope?.z_offset_base;
                         if (!Array.isArray(homingOrigin) || homingOrigin.length < 3 ||
-                            !Number.isFinite(Number(homingOrigin[0])) ||
-                            !Number.isFinite(Number(homingOrigin[1])) ||
-                            !Number.isFinite(Number(homingOrigin[2])) ||
-                            !Number.isFinite(Number(zOffsetBase))) {
+                            !homingOrigin.slice(0, 3).every(value => Number.isFinite(Number(value)))) {
                             finishToolChangeBlocked(
                                 "Klipper did not return a valid gcode_move.homing_origin. " +
                                 "The tool is mounted, but the camera return was not started."
@@ -1076,7 +1072,7 @@ $(document).on("click", "button", function(e) {
 
                         let returnUrl;
                         try {
-                            returnUrl = toolChangeURL(tool, homingOrigin, zOffsetBase, true);
+                            returnUrl = toolChangeURL(tool, homingOrigin, null, true);
                         } catch (error) {
                             finishToolChangeBlocked(
                                 "The tool is mounted, but camera return was not started: " +
