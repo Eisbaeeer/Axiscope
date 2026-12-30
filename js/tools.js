@@ -134,10 +134,29 @@ const nonZeroListItem = ({tool_number, cx_offset, cy_offset, disabled, tc_disabl
               >
             </div>
         </div>
+        <button type="button"
+                class="btn btn-secondary btn-sm w-100 mt-2 capture-camera-position"
+                data-tool="${tool_number}" disabled>
+          CAPTURE CURRENT POSITION
+        </button>
       </div>
 
       <div class="col-4 border rounded bg-dark">
         <div class="row">
+          <div class="col-6 pt-1 pb-1">
+            <div class="row pb-1">
+              <span class="fs-6 lh-sm text-secondary"><small>Camera X</small></span>
+              <span class="fs-6 lh-sm" data-axis="x"><small></small></span>
+            </div>
+            <div class="row pb-1">
+              <span class="fs-6 lh-sm text-secondary"><small>Camera Y</small></span>
+              <span class="fs-6 lh-sm" data-axis="y"><small></small></span>
+            </div>
+            <div class="row pb-1">
+              <span class="fs-6 lh-sm text-secondary"><small>Camera Z</small></span>
+              <span class="fs-6 lh-sm" data-axis="z"><small></small></span>
+            </div>
+          </div>
           <div class="col-6 pt-1 pb-1">
             <div class="row pb-1">
               <span class="fs-6 lh-sm text-secondary"><small>Current X</small></span>
