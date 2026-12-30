@@ -1109,9 +1109,13 @@ function toolChangeURL(tool) {
     const toolYValue = $("input[name=T"+tool+"-y-pos]").val();
     const toolX = toolXValue === "" || toolXValue == null ? NaN : Number(toolXValue);
     const toolY = toolYValue === "" || toolYValue == null ? NaN : Number(toolYValue);
+    // The input fields start at 0.0 as placeholders. Only use a per-tool
+    // coordinate after Axiscope has a valid measured offset for that axis.
+    const toolXValid = $("#T"+tool+"-x-new").attr("data-valid") === "true";
+    const toolYValid = $("#T"+tool+"-y-new").attr("data-valid") === "true";
 
-    if (Number.isFinite(toolX)) x_pos = toolX;
-    if (Number.isFinite(toolY)) y_pos = toolY;
+    if (toolXValid && Number.isFinite(toolX)) x_pos = toolX;
+    if (toolYValid && Number.isFinite(toolY)) y_pos = toolY;
   }
   
   // Format positions to 3 decimal places
