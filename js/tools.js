@@ -1153,31 +1153,38 @@ function toolChangeURL(tool, homingOrigin, zOffsetBase, returnOnly = false) {
     throw new Error("Camera reference is incomplete; return movement was not started.");
   }
 
-  // The captured T0 reference was recorded with T0's XY offset (zero),
-  // so it is also the required machine-coordinate camera position.
-  // Klipper absolute G0 uses: last_position = gcode_target + base_position.
-  // With a YUDX tool active, base_position equals the active SET_GCODE_OFFSET.
-  // Therefore command: gcode_target = camera_machine_position - homing_origin.
-  // Example T1: 100.880 - (-0.740) = 101.620; Klipper then adds -0.740
-  // and the physical toolhead returns to machine X=100.880.
+  // Convert the immutable shared T0 machine reference into the active
+  // tool's G-code coordinate system. Klipper's absolute G0 adds the active
+  // base_position again, so target = machine_reference - homing_origin.
+  // This uses the same physical XYZ point for every tool, independent of
+  // individual XY/Z print offsets. Older saved references without machine
+  // coordinates retain the previous conversion as a compatibility fallback.
   if (window.axiscopeYudxMode) {
     if (!Array.isArray(homingOrigin) || homingOrigin.length < 3) {
       throw new Error("Klipper did not provide the active YUDX homing_origin; camera return was blocked.");
     }
-    const originX = Number(homingOrigin[0]);
-    const originY = Number(homingOrigin[1]);
-    const originZ = Number(homingOrigin[2]);
-    const referenceZBase = Number(zOffsetBase);
-    if (!Number.isFinite(originX) || !Number.isFinite(originY)
-        || !Number.isFinite(originZ) || !Number.isFinite(referenceZBase)) {
-      throw new Error("Klipper did not provide valid active XYZ offsets and the common YUDX Z baseline; camera return was blocked.");
+    const origins = homingOrigin.slice(0, 3).map(Number);
+    if (!origins.every(Number.isFinite)) {
+      throw new Error("Klipper did not provide valid active XYZ offsets; camera return was blocked.");
     }
-    x_pos -= originX;
-    y_pos -= originY;
-    // captured-z is the T0 G-code camera height. Restore the same physical
-    // machine Z while cancelling only the selected tool's Z delta:
-    // target = captured T0 Z + common Z base - active tool Z origin.
-    z_pos += referenceZBase - originZ;
+
+    const saved = (typeof readYudxCalibrationState === "function"
+      ? readYudxCalibrationState() : null)?.captured?.machine;
+    const hasMachineReference = saved && ["x", "y", "z"].every(axis =>
+      Number.isFinite(Number(saved[axis])));
+    if (hasMachineReference) {
+      x_pos = Number(saved.x) - origins[0];
+      y_pos = Number(saved.y) - origins[1];
+      z_pos = Number(saved.z) - origins[2];
+    } else {
+      const referenceZBase = Number(zOffsetBase);
+      if (!Number.isFinite(referenceZBase)) {
+        throw new Error("Klipper did not provide the common YUDX Z baseline; camera return was blocked.");
+      }
+      x_pos -= origins[0];
+      y_pos -= origins[1];
+      z_pos += referenceZBase - origins[2];
+    }
   }
 
   x_pos = x_pos.toFixed(3);
