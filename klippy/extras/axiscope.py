@@ -614,14 +614,29 @@ class Axiscope:
             gcmd.respond_error('A mounted tool must be confirmed before Z calibration.')
             return
 
-        # The operator has manually centered this tool under the fixed camera.
-        # Save that exact position before moving to the Z switch.
+        # Axiscope passes the immutable shared T0 camera reference in
+        # machine coordinates. Never derive the return position from the
+        # currently mounted tool, whose G-code Z offset may differ.
         toolhead = self.printer.lookup_object('toolhead')
-        camera_pos = list(toolhead.get_position())
-
-        # camera_pos comes directly from toolhead.get_position() and is
-        # already in machine coordinates. Do not apply or remove any G-code
-        # offset here: the YUDX Z correction must not alter camera focus.
+        try:
+            camera_pos = [
+                gcmd.get_float('X'),
+                gcmd.get_float('Y'),
+                gcmd.get_float('Z')
+            ]
+        except Exception:
+            gcmd.respond_error(
+                'Shared T0 machine camera reference is missing or invalid. '
+                'Capture the camera position with T0 mounted before calibration.')
+            return
+        if not all(math.isfinite(value) for value in camera_pos):
+            gcmd.respond_error('Shared T0 machine camera reference contains invalid coordinates.')
+            return
+        limits = toolhead.get_status(self.printer.get_reactor().monotonic())
+        if any(camera_pos[i] < limits['axis_minimum'][i]
+               or camera_pos[i] > limits['axis_maximum'][i] for i in range(3)):
+            gcmd.respond_error('Shared T0 camera reference is outside the configured machine limits.')
+            return
 
         self.calibration_state = 'running'
         self.calibration_error = None
@@ -643,7 +658,7 @@ class Axiscope:
             result = self.probe_results.get(str(active_tool), {})
             if active_tool == 0:
                 gcmd.respond_info(
-                    'T0 Z reference measured: %.3f. Returned to camera position.'
+                    'T0 Z reference measured: %.3f. Returned to shared T0 camera position.'
                     % result.get('z_trigger', 0.0))
             else:
                 z_offset = result.get('z_offset')
@@ -653,7 +668,7 @@ class Axiscope:
                         'Returned to camera position.' % active_tool)
                 else:
                     gcmd.respond_info(
-                        'T%s Z offset: %.3f. Returned to camera position.'
+                        'T%s Z offset: %.3f. Returned to shared T0 camera position.'
                         % (active_tool, z_offset))
 
             self.calibration_state = 'completed'
