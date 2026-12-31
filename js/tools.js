@@ -252,6 +252,16 @@ function saveYudxCalibrationState() {
         : (previousState.captured?.[axis] || "");
     });
     state.captured.z = "5.800";
+    // Preserve the shared physical T0 camera reference across UI refreshes.
+    const machineReference = previousState.captured?.machine;
+    if (machineReference && ["x", "y", "z"].every(axis =>
+        Number.isFinite(Number(machineReference[axis])))) {
+      state.captured.machine = {
+        x: Number(machineReference.x),
+        y: Number(machineReference.y),
+        z: Number(machineReference.z)
+      };
+    }
     document.querySelectorAll('button[id="toolchange"]').forEach(button => {
       const tool = String(button.getAttribute("data-tool"));
       state.tools[tool] = {};
