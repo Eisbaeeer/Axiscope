@@ -930,8 +930,19 @@ function measureYudxZForTool(toolNumber, $button) {
         // to that exact position on success. Calling MOVE_TO_ZSWITCH and
         // PROBE_ZSWITCH separately bypasses the camera-return sequence.
         if ($button && $button.length) $button.text("CALIBRATING …");
+        const calibrationState = readYudxCalibrationState() || {};
+        const machineReference = calibrationState.captured?.machine;
+        if (!machineReference || !["x", "y", "z"].every(axis =>
+            Number.isFinite(Number(machineReference[axis])))) {
+            failBeforeMove("Shared T0 machine camera reference is missing or invalid. Capture T0 camera position first. No movement was issued.");
+            return;
+        }
+        const calibrationCommand = "CALIBRATE_Z_OFFSET"
+          + " X=" + Number(machineReference.x).toFixed(3)
+          + " Y=" + Number(machineReference.y).toFixed(3)
+          + " Z=" + Number(machineReference.z).toFixed(3);
         const calibrateUrl = printerUrl(printerIp,
-          "/printer/gcode/script?script=" + encodeURIComponent("CALIBRATE_Z_OFFSET"));
+          "/printer/gcode/script?script=" + encodeURIComponent(calibrationCommand));
         $.get(calibrateUrl)
           .done(function() {
             finish("T" + toolNumber + " Z measurement completed. Axiscope returned to the saved camera position. The measured delta can be saved with the XY offsets.", "success");
@@ -962,29 +973,66 @@ $(document).on("click", "button", function(e) {
         const toolNumber = Number($(this).data("tool"));
         measureYudxZForTool(toolNumber, $(this));
     } else if ($(this).is("#capture-pos")) {
-        const x_pos = parseFloat($("#pos-x").text()).toFixed(3);
-        const y_pos = parseFloat($("#pos-y").text()).toFixed(3);
-        // The camera is fixed-mounted and its focus plane is a fixed machine
-        // reference. Capture may update XY, but must never learn Z from the
-        // currently active tool's G-code coordinate system.
-        const z_pos = "5.800";
-
-        const previousCapture = (readYudxCalibrationState() || {}).captured || {};
-        const nextCapture = { x: x_pos, y: y_pos, z: z_pos };
-        const referenceChanged = ["x", "y"].some(axis => {
-            const previous = Number(previousCapture[axis]);
-            const next = Number(nextCapture[axis]);
-            return Number.isFinite(previous) && Number.isFinite(next)
-                && Math.abs(previous - next) > 0.005;
-        });
-        if (referenceChanged && window.axiscopeYudxMode) {
-            clearYudxCalibrationToolDrafts();
+        if (!window.axiscopeYudxMode) {
+            const x_pos = parseFloat($("#pos-x").text()).toFixed(3);
+            const y_pos = parseFloat($("#pos-y").text()).toFixed(3);
+            const z_pos = parseFloat($("#pos-z").text()).toFixed(3);
+            $("#captured-x").find(">:first-child").text(x_pos);
+            $("#captured-y").find(">:first-child").text(y_pos);
+            $("#captured-z").find(">:first-child").text(z_pos);
+            saveYudxCalibrationState();
+            return;
         }
 
-        $("#captured-x").find(">:first-child").text(x_pos);
-        $("#captured-y").find(">:first-child").text(y_pos);
-        $("#captured-z").find(">:first-child").text(z_pos);
-        saveYudxCalibrationState();
+        // Capture the shared camera reference only with T0 mounted. Store
+        // Klipper's toolhead.position (machine coordinates) separately from
+        // the displayed G-code coordinates used by the existing UI.
+        const captureButton = $(this);
+        captureButton.prop("disabled", true);
+        $.get(printerUrl(printerIp, "/printer/objects/query?toolhead&axiscope&gcode_move"))
+          .done(function(data) {
+            const status = data.result?.status || {};
+            const axiscope = status.axiscope || {};
+            const machine = status.toolhead?.position;
+            const gcode = status.gcode_move?.gcode_position;
+            if (axiscope.yudx_mode !== true || axiscope.yudx_tool_state !== "mounted"
+                || Number(axiscope.active_tool_number ?? -1) !== 0
+                || !Array.isArray(machine) || machine.length < 3
+                || !Array.isArray(gcode) || gcode.length < 3
+                || ![0, 1, 2].every(i => Number.isFinite(Number(machine[i]))
+                    && Number.isFinite(Number(gcode[i])))) {
+                getTools("Camera reference capture blocked: mount T0 and verify Klipper position data. Existing reference was kept.", "danger");
+                return;
+            }
+
+            const x_pos = Number(gcode[0]).toFixed(3);
+            const y_pos = Number(gcode[1]).toFixed(3);
+            const z_pos = "5.800";
+            const previousCapture = (readYudxCalibrationState() || {}).captured || {};
+            const nextCapture = {
+                x: x_pos, y: y_pos, z: z_pos,
+                machine: {
+                    x: Number(machine[0]), y: Number(machine[1]), z: Number(machine[2])
+                }
+            };
+            const referenceChanged = ["x", "y"].some(axis => {
+                const previous = Number(previousCapture[axis]);
+                const next = Number(nextCapture[axis]);
+                return Number.isFinite(previous) && Number.isFinite(next)
+                    && Math.abs(previous - next) > 0.005;
+            });
+            if (referenceChanged) clearYudxCalibrationToolDrafts();
+
+            $("#captured-x").find(">:first-child").text(x_pos);
+            $("#captured-y").find(">:first-child").text(y_pos);
+            $("#captured-z").find(">:first-child").text(z_pos);
+            window.axiscopeYudxCapturedMachinePosition = nextCapture.machine;
+            saveYudxCalibrationState();
+          })
+          .fail(function(xhr) {
+            getTools("Camera reference capture failed; existing reference was kept. " + formatMoonrakerError(xhr), "danger");
+          })
+          .always(function() { captureButton.prop("disabled", false); });
     } else if ($(this).is("#toolchange")) {
         if (axiscopeToolChangeInProgress) return;
 
