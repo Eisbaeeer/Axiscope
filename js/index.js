@@ -1026,7 +1026,13 @@ $(document).on("click", "button", function(e) {
             $("#captured-x").find(">:first-child").text(x_pos);
             $("#captured-y").find(">:first-child").text(y_pos);
             $("#captured-z").find(">:first-child").text(z_pos);
-            window.axiscopeYudxCapturedMachinePosition = nextCapture.machine;
+            const persistedState = readYudxCalibrationState() || { captured: {}, tools: {} };
+            persistedState.captured = persistedState.captured || {};
+            persistedState.captured.x = x_pos;
+            persistedState.captured.y = y_pos;
+            persistedState.captured.z = z_pos;
+            persistedState.captured.machine = nextCapture.machine;
+            localStorage.setItem("axiscope.yudx.calibration.v3", JSON.stringify(persistedState));
             saveYudxCalibrationState();
           })
           .fail(function(xhr) {
