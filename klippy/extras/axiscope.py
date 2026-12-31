@@ -591,27 +591,27 @@ class Axiscope:
     def cmd_CALIBRATE_Z_OFFSET(self, gcmd):
         """Measure the currently mounted tool and return to its camera-centering position."""
         if self.calibration_state == 'running':
-            gcmd.respond_error('Axiscope calibration is already running.')
+            raise gcmd.error('Axiscope calibration is already running.')
             return
 
         if self.yudx_mode and not self.yudx_enable_z_calibration:
-            gcmd.respond_error(
+            raise gcmd.error(
                 'YUDX Z calibration is disabled in the Axiscope configuration. '
                 'Set yudx_enable_z_calibration: True to enable it.')
             return
 
         if not self.is_homed():
-            gcmd.respond_error('Must home first.')
+            raise gcmd.error('Must home first.')
             return
         if self.probe_multi_axis is None:
-            gcmd.respond_error('Z calibration requires the Axiscope probe pin configuration.')
+            raise gcmd.error('Z calibration requires the Axiscope probe pin configuration.')
             return
         if not self._require_valid_yudx_state(gcmd, require_mounted=True):
             return
 
         active_tool = self.get_active_tool_number()
         if active_tool < 0:
-            gcmd.respond_error('A mounted tool must be confirmed before Z calibration.')
+            raise gcmd.error('A mounted tool must be confirmed before Z calibration.')
             return
 
         # Axiscope passes the immutable shared T0 camera reference in
@@ -625,17 +625,17 @@ class Axiscope:
                 gcmd.get_float('Z')
             ]
         except Exception:
-            gcmd.respond_error(
+            raise gcmd.error(
                 'Shared T0 machine camera reference is missing or invalid. '
                 'Capture the camera position with T0 mounted before calibration.')
             return
         if not all(math.isfinite(value) for value in camera_xyz):
-            gcmd.respond_error('Shared T0 machine camera reference contains invalid coordinates.')
+            raise gcmd.error('Shared T0 machine camera reference contains invalid coordinates.')
             return
         limits = toolhead.get_status(self.printer.get_reactor().monotonic())
         if any(camera_xyz[i] < limits['axis_minimum'][i]
                or camera_xyz[i] > limits['axis_maximum'][i] for i in range(3)):
-            gcmd.respond_error('Shared T0 camera reference is outside the configured machine limits.')
+            raise gcmd.error('Shared T0 camera reference is outside the configured machine limits.')
             return
 
         # toolhead.move() expects the full commanded position vector (XYZ plus
@@ -682,7 +682,7 @@ class Axiscope:
             # Do not issue speculative recovery moves if probing or tool state fails.
             self.calibration_state = 'failed'
             self.calibration_error = str(e)
-            gcmd.respond_error(
+            raise gcmd.error(
                 'Axiscope Z calibration failed. No automatic recovery movement was issued. '
                 'Check the physical tool state before continuing. Error: %s' % e)
             return
