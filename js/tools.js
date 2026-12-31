@@ -1208,8 +1208,10 @@ function toolChangeURL(tool, returnOnly = false) {
 
   if (window.axiscopeYudxMode) {
     const state = readYudxCalibrationState();
-    const cameraPosition = state?.camera_machine_position;
     const referenceOrigin = state?.reference_origin;
+    // Backward compatibility: captures saved before camera_machine_position
+    // was introduced stored the physical machine coordinates in captured.
+    const cameraPosition = state?.camera_machine_position || state?.captured;
     if (!cameraPosition || !referenceOrigin ||
         !["x", "y", "z"].every(axis =>
           Number.isFinite(Number(cameraPosition[axis])) &&
