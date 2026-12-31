@@ -1052,16 +1052,23 @@ $(document).on("click", "button", function(e) {
 
         // Complete the physical tool change first, then verify the requested
         // tool with the Hall sensors before commanding its own camera position.
+        console.info("[Axiscope] T" + tool + ": starting physical tool pickup.");
         $.get(toolChangeURL(tool))
             .done(function() {
+                console.info("[Axiscope] T" + tool + ": physical pickup request completed.");
                 if (!window.axiscopeYudxMode) {
                     finishToolChangeSuccess(tool);
                     return;
                 }
 
+                console.info("[Axiscope] T" + tool + ": checking Hall-sensor status.");
                 $.get(statusUrl)
                     .done(function(statusData) {
                         const axiscope = statusData.result?.status?.axiscope || {};
+                        console.info("[Axiscope] T" + tool + ": Hall status =", {
+                            state: axiscope.yudx_tool_state,
+                            activeTool: axiscope.active_tool_number
+                        });
                         if (axiscope.yudx_tool_state !== "mounted" ||
                             Number(axiscope.active_tool_number ?? -1) !== Number(tool)) {
                             finishToolChangeBlocked(
@@ -1082,9 +1089,16 @@ $(document).on("click", "button", function(e) {
                             return;
                         }
 
+                        console.info("[Axiscope] T" + tool + ": sending camera-return command.");
                         $.get(returnUrl)
-                            .done(function() { finishToolChangeSuccess(tool); })
-                            .fail(function(xhr) { finishToolChangeFailure(tool, xhr); });
+                            .done(function() {
+                                console.info("[Axiscope] T" + tool + ": camera-return command completed.");
+                                finishToolChangeSuccess(tool);
+                            })
+                            .fail(function(xhr) {
+                                console.error("[Axiscope] T" + tool + ": camera-return request failed.", formatMoonrakerError(xhr));
+                                finishToolChangeFailure(tool, xhr);
+                            });
                     })
                     .fail(function(xhr) {
                         finishToolChangeBlocked(
