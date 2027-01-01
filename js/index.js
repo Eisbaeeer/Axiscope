@@ -925,22 +925,11 @@ function measureYudxZForTool(toolNumber, $button) {
             }
         }
 
-        // Use the backend's complete calibration command. It records the
-        // camera-centering position, moves to the switch, probes, and returns
-        // to that exact position on success. Calling MOVE_TO_ZSWITCH and
-        // PROBE_ZSWITCH separately bypasses the camera-return sequence.
+        // The backend captures the currently mounted tool's physical
+        // machine position immediately before probing. This is the position
+        // where that tool's nozzle was centered under the camera.
         if ($button && $button.length) $button.text("CALIBRATING …");
-        const calibrationState = readYudxCalibrationState() || {};
-        const machineReference = calibrationState.captured?.machine;
-        if (!machineReference || !["x", "y", "z"].every(axis =>
-            Number.isFinite(Number(machineReference[axis])))) {
-            failBeforeMove("Shared T0 machine camera reference is missing or invalid. Capture T0 camera position first. No movement was issued.");
-            return;
-        }
-        const calibrationCommand = "CALIBRATE_Z_OFFSET"
-          + " X=" + Number(machineReference.x).toFixed(3)
-          + " Y=" + Number(machineReference.y).toFixed(3)
-          + " Z=" + Number(machineReference.z).toFixed(3);
+        const calibrationCommand = "CALIBRATE_Z_OFFSET";
         const calibrateUrl = printerUrl(printerIp,
           "/printer/gcode/script?script=" + encodeURIComponent(calibrationCommand));
         $.get(calibrateUrl)
