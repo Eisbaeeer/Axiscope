@@ -614,35 +614,12 @@ class Axiscope:
             raise gcmd.error('A mounted tool must be confirmed before Z calibration.')
             return
 
-        # Axiscope passes the immutable shared T0 camera reference in
-        # machine coordinates. Never derive the return position from the
-        # currently mounted tool, whose G-code Z offset may differ.
+        # Capture the mounted tool's current physical machine position.
+        # The operator has centered this tool under the fixed camera before
+        # starting Z measurement. Each tool therefore returns to its own
+        # camera-centering position; T0 remains only the Z measurement reference.
         toolhead = self.printer.lookup_object('toolhead')
-        try:
-            camera_xyz = [
-                gcmd.get_float('X'),
-                gcmd.get_float('Y'),
-                gcmd.get_float('Z')
-            ]
-        except Exception:
-            raise gcmd.error(
-                'Shared T0 machine camera reference is missing or invalid. '
-                'Capture the camera position with T0 mounted before calibration.')
-            return
-        if not all(math.isfinite(value) for value in camera_xyz):
-            raise gcmd.error('Shared T0 machine camera reference contains invalid coordinates.')
-            return
-        limits = toolhead.get_status(self.printer.get_reactor().monotonic())
-        if any(camera_xyz[i] < limits['axis_minimum'][i]
-               or camera_xyz[i] > limits['axis_maximum'][i] for i in range(3)):
-            raise gcmd.error('Shared T0 camera reference is outside the configured machine limits.')
-            return
-
-        # toolhead.move() expects the full commanded position vector (XYZ plus
-        # any configured extruder/auxiliary axes). Preserve the current
-        # non-XYZ coordinates and replace only the shared camera XYZ.
         camera_pos = list(toolhead.get_position())
-        camera_pos[:3] = camera_xyz
 
         self.calibration_state = 'running'
         self.calibration_error = None
