@@ -1588,13 +1588,25 @@ function calibrateButton(isEnabled = false, yudxMode = false) {
 }
 
 function calibrateActiveTool() {
-  const url = printerUrl(printerIp, "/printer/gcode/script?script=CALIBRATE_Z_OFFSET");
-  $.get(url)
-    .done(function() {
-      console.log("Started Z calibration for the mounted tool");
+  // YUDX calibration must use the shared T0 machine camera reference.
+  // Never send a bare CALIBRATE_Z_OFFSET command from this legacy button.
+  $.get(printerUrl(printerIp, "/printer/objects/query?axiscope"))
+    .done(function(data) {
+      const axiscope = data.result?.status?.axiscope;
+      const activeTool = Number(axiscope?.active_tool_number);
+      if (!Number.isInteger(activeTool) || activeTool < 0 || activeTool > 7) {
+        getTools("Cannot determine the mounted YUDX tool. No movement was issued.", "danger");
+        return;
+      }
+      if (typeof measureYudxZForTool !== "function") {
+        getTools("The YUDX Z calibration handler is unavailable. Reload Axiscope before measuring.", "danger");
+        return;
+      }
+      measureYudxZForTool(activeTool, $("#T" + activeTool + "-measure-z-btn"));
     })
     .fail(function(error) {
-      console.error("Failed to start Z calibration:", error);
+      getTools("Could not read the active YUDX tool. No movement was issued. " +
+        formatMoonrakerError(error), "danger");
     });
 }
 
