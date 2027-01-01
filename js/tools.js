@@ -866,6 +866,7 @@ async function saveYudxOffsetsToKlipper() {
         "Config: config/" + targetPath + "\n" +
         "Backup: config/" + backupPath + "\n\n" +
         "Next: dock the mounted tool. Only then restart Klipper.");
+    clearYudxCalibrationToolDrafts();
     window.axiscopeYudxOffsetsSaved = true;
     window.axiscopeYudxDockVerified = false;
     $("#dock-yudx-tool-btn").show().prop("disabled", false)
@@ -1173,16 +1174,14 @@ function toolChangeURL(tool, homingOrigin, zOffsetBase, returnOnly = false) {
     const hasMachineReference = saved && ["x", "y", "z"].every(axis =>
       Number.isFinite(Number(saved[axis])));
     if (hasMachineReference) {
-      x_pos = Number(saved.x) - origins[0];
-      y_pos = Number(saved.y) - origins[1];
+      x_pos = Number(saved.x);
+      y_pos = Number(saved.y);
       z_pos = Number(saved.z) - origins[2];
     } else {
       const referenceZBase = Number(zOffsetBase);
       if (!Number.isFinite(referenceZBase)) {
         throw new Error("Klipper did not provide the common YUDX Z baseline; camera return was blocked.");
       }
-      x_pos -= origins[0];
-      y_pos -= origins[1];
       z_pos += referenceZBase - origins[2];
     }
   }

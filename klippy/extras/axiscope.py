@@ -478,7 +478,7 @@ class Axiscope:
             self.probe_results[tool_no] = {'z_trigger': z_result, 'z_offset': None, 'last_run': measured_time}
 
 
-        toolhead.move(start_pos, self.z_move_speed)
+        toolhead.manual_move(start_pos, self.z_move_speed)
         toolhead.wait_moves()
 
         return
@@ -634,8 +634,8 @@ class Axiscope:
             safe_pos = list(camera_pos)
             current_pos = list(toolhead.get_position())
             safe_pos[2] = current_pos[2]
-            toolhead.move(safe_pos, self.move_speed)
-            toolhead.move(camera_pos, self.z_move_speed)
+            toolhead.manual_move(safe_pos, self.move_speed)
+            toolhead.manual_move(camera_pos, self.z_move_speed)
             toolhead.wait_moves()
 
             result = self.probe_results.get(str(active_tool), {})
